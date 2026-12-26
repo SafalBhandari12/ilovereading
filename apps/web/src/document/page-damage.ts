@@ -197,13 +197,27 @@ export async function judgeCopy(copy: Uint8Array): Promise<Finding[] | null> {
 export class DamageCheck {
   readonly #pdf: PDFDocumentProxy;
   readonly #findings = new Map<number, Finding | null>();
-  /** Milliseconds left. Reading the text of a page takes about 20, so checking may not take much longer. */
+  /** Milliseconds left. Enough for a busy computer, where a smaller limit put a note at pages that are right. */
   #left: number;
   #group = 8;
+  #last: { count: number; size: number } | undefined;
 
-  constructor(pdf: PDFDocumentProxy, budget = 5_000 + pdf.numPages * 50) {
+  constructor(pdf: PDFDocumentProxy, budget = 15_000 + pdf.numPages * 150) {
     this.#pdf = pdf;
     this.#left = budget;
+  }
+
+  /**
+   * What one more page adds to a copy. In some files the pages share nearly everything, so a copy of
+   * four is as large as one of eight, and taking them all together costs no more.
+   */
+  #sizeOfPage(count: number, size: number) {
+    const last = this.#last;
+    this.#last = { count, size };
+    const average = size / count;
+    if (!last || last.count === count) return average;
+    const added = Math.max(1, (last.size - size) / (last.count - count));
+    return added < average * 0.1 ? added : average;
   }
 
   async #check(first: number, count: number) {
@@ -213,7 +227,7 @@ export class DamageCheck {
     try {
       const copy = await this.#pdf.extractPages([{ document: null, includePages: pages }]);
       findings = await judgeCopy(copy);
-      this.#group = Math.min(maxGroup, Math.max(1, Math.floor(pages.length * groupSize / copy.length)));
+      this.#group = Math.min(maxGroup, Math.max(1, Math.floor(groupSize / this.#sizeOfPage(pages.length, copy.length))));
     } catch {
       // One page that cannot be copied fails its whole group.
     }

@@ -28,6 +28,8 @@ export type TextStatus = {
   isReadable: boolean;
   isUpToDate: boolean;
   failedPages: number;
+  /** Changes with the prepared pages, also when another tab reads them. */
+  state: string;
 };
 
 export type PrepareRequest = PrepareOptions & {
@@ -54,7 +56,7 @@ export interface BookFile {
   addHighlight(locator: Locator): Promise<Annotation>;
   removeAnnotation(id: string): Promise<void>;
   position(): Promise<ReadingPosition | undefined>;
-  savePosition(mode: ReadingMode, locator: Locator): Promise<void>;
+  savePosition(mode: ReadingMode, locator: Locator, adviceSeen: boolean): Promise<void>;
 }
 
 export function storedFile({ id, name, fileId }: StoredBook): BookFile {
@@ -71,8 +73,8 @@ export function storedFile({ id, name, fileId }: StoredBook): BookFile {
     async textStatus() {
       const book = await getBook(id);
       return book
-        ? { isReadable: isReadable(book), isUpToDate: isUpToDate(book), failedPages: book.text.failedPages.length }
-        : { isReadable: false, isUpToDate: false, failedPages: 0 };
+        ? { isReadable: isReadable(book), isUpToDate: isUpToDate(book), failedPages: book.text.failedPages.length, state: JSON.stringify(book.text) }
+        : { isReadable: false, isUpToDate: false, failedPages: 0, state: '' };
     },
     prepare: (request) => prepareBook(id, request),
     textSource: () => ({ bookId: id }),
@@ -87,7 +89,7 @@ export function storedFile({ id, name, fileId }: StoredBook): BookFile {
       tellOthers();
     },
     position: () => getPosition(id),
-    savePosition: (mode, locator) => savePosition(id, mode, locator),
+    savePosition: (mode, locator, adviceSeen) => savePosition(id, mode, locator, adviceSeen),
   };
 }
 
@@ -110,7 +112,7 @@ export function temporaryFile(file: File): BookFile {
       const { promise, close } = await openOwnedPdf({ data: await readPdf(file), ...(password === undefined ? {} : { password }) });
       return { promise, close, isHeavy: () => false };
     },
-    textStatus: async () => ({ isReadable: isComplete(), isUpToDate: isComplete(), failedPages: failed.size }),
+    textStatus: async () => ({ isReadable: isComplete(), isUpToDate: isComplete(), failedPages: failed.size, state: `${pages.size}: ${[...failed].join(' ')}` }),
     async prepare({ pdf, retry, signal, onProgress }) {
       pageCount = pdf.numPages;
       const missing = Array.from({ length: pageCount }, (_, index) => index).filter((index) => !pages.has(index));

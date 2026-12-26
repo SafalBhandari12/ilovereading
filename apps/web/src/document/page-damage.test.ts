@@ -163,6 +163,14 @@ describe('checking a book', () => {
     expect(calls.flat()).toEqual(Array.from({ length: 40 }, (_, index) => index));
   });
 
+  test('pages that share nearly the whole file are copied together', async () => {
+    const shared = deflateSync(randomBytes(30_000_000));
+    const { pdf, calls } = book(60, (pages) => copyOf('/Contents 5 0 R /Resources << /XObject << /P 6 0 R>>>>', [[flate, data], [`/Subtype /Image /Width 10 /Height 10 ${flate}`, shared]], pages.slice(1).map(() => '/Contents 5 0 R')));
+    const check = new DamageCheck(pdf);
+    for (let index = 0; index < 60; index += 1) expect(await check.warningsFor(page(index))).toEqual([]);
+    expect(calls.map(({ length }) => length)).toEqual([8, 4, 48]);
+  });
+
   test('one page that cannot be copied does not hide the others', async () => {
     const { pdf } = book(5, (pages) => {
       if (pages.includes(1)) throw new Error('Broken page.');

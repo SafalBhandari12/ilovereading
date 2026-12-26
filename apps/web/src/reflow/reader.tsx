@@ -2,9 +2,12 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ClipboardEvent, CSSProperties, KeyboardEvent } from 'react';
 import type { Locator, TextRange } from '../document/model';
 import { ActionButton } from '../action-button';
+import type { BookText } from './build-text';
+import { ChapterList } from './chapter-list';
+import { copiedText } from './copied-text';
 import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
 import { rangesFromDom } from './dom-selection';
-import { createPosition, normalizeRanges, quoteText, resolvePosition, sourcePageAt, sourcePagesOf } from './locator';
+import { createPosition, normalizeRanges, resolvePosition, sourcePageAt, sourcePagesOf } from './locator';
 import type { OpenBook } from './open-book';
 import { FactsContext, SourceContext } from './book-context';
 import type { PageSource } from './book-context';
@@ -25,18 +28,20 @@ import { canShowTwoPages, typography } from './settings';
 import type { ReaderSettings } from './settings';
 import { useSelection } from './use-selection';
 
-type PanelName = 'text' | 'highlights' | 'about';
+type PanelName = 'chapters' | 'text' | 'highlights' | 'about';
 
 const sameRanges = (a: readonly TextRange[], b: readonly TextRange[]) => JSON.stringify(a) === JSON.stringify(b);
 
 export const Reader = memo(function Reader({
-  book, title, isActive, isStored, settings, onSettings, jumps: outerJumps, position, onPosition, highlights, onHighlight, onRemove, onOriginal,
+  book, title, isActive, isStored, advice, settings, onSettings, jumps: outerJumps, position, onPosition, highlights, onHighlight, onRemove, onOriginal,
 }: {
   book: OpenBook;
   title: string;
   /** False while the original pages are shown instead. */
   isActive: boolean;
   isStored: boolean;
+  /** From the longest text known, which can be a newer one than this. */
+  advice: BookText['advice'];
   settings: ReaderSettings;
   onSettings: (settings: ReaderSettings) => void;
   /** Changes when `position` was set from outside, so that the text has to move there. */
@@ -49,7 +54,7 @@ export const Reader = memo(function Reader({
   onRemove: (id: string) => Promise<string | null>;
   onOriginal: (pageIndex: number, isLarge: boolean) => void;
 }) {
-  const { document: text, pdf, facts } = book;
+  const { document: text, pdf, facts, chapters, soFar } = book;
   const { blocks } = text;
   const stage = useRef<HTMLDivElement>(null);
   const measureHost = useRef<HTMLDivElement>(null);
@@ -63,7 +68,6 @@ export const Reader = memo(function Reader({
   const [jumps, setJumps] = useState(0);
 
   const { size: stageSize, isShown } = useStageSize(stage);
-  const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings);
   const prefersReducedMotion = usePrefersReducedMotion();
   const hasForcedColors = useForcedColors();
   const { menu, menuElement, isKeyboardMode, clear, onKey, openHighlight } = useSelection(text, stage);
@@ -91,14 +95,19 @@ export const Reader = memo(function Reader({
     return found && blockIndex !== undefined ? { blockIndex, offset: found.range.start } : { blockIndex: 0, offset: 0 };
   }, [found, indexById]);
 
-  // A quoted place that is gone is worth a word. One that only names a page was never exact.
-  const isLost = useRef(position !== null && position.quote.exact !== '' && !found?.isExact);
+  const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings, place);
+
+  // A quoted place that is gone is worth a word. One that only names a page was never exact, and one on a
+  // page that is not ready yet is not gone.
+  const isLater = soFar !== null && (position?.source[0]?.pageIndex ?? 0) >= soFar.pages;
+  const isLost = useRef(position !== null && position.quote.exact !== '' && !found?.isExact && !isLater);
   useEffect(() => {
     if (!isLost.current) return;
     isLost.current = false;
     setMessage({ text: 'Your exact place was not found in this version of the text. This is the nearest one.', kind: 'problem' });
   }, [setMessage]);
 
+  const isPartial = layout?.isPartial === true;
   const isScroll = layout?.geometry.mode === 'scroll';
   const pagesPerSpread = layout?.geometry.pagesPerSpread ?? 1;
   const pageCount = layout?.pages.length ?? 0;
@@ -229,7 +238,7 @@ export const Reader = memo(function Reader({
 
   async function copy(ranges: readonly TextRange[]) {
     try {
-      await navigator.clipboard.writeText(quoteText(text, ranges, '\n\n'));
+      await navigator.clipboard.writeText(copiedText(text, ranges));
       setMessage({ text: 'Copied.', kind: 'brief' });
       clear();
       focusStage();
@@ -244,16 +253,20 @@ export const Reader = memo(function Reader({
     if (!stage.current || !selection || selection.isCollapsed) return;
     const ranges = normalizeRanges(text, rangesFromDom(stage.current, selection.getRangeAt(0)));
     if (!ranges) return;
-    event.clipboardData.setData('text/plain', quoteText(text, ranges, '\n\n'));
+    event.clipboardData.setData('text/plain', copiedText(text, ranges));
     event.preventDefault();
   }
 
   function goToHighlight({ ranges, pageIndex }: PlacedHighlight) {
     const first = ranges?.[0];
     if (!ranges && pageIndex !== null) onOriginal(pageIndex, false);
-    const blockIndex = first && indexById.get(first.blockId);
-    if (!first || blockIndex === undefined) return;
-    moveTo({ blockIndex, offset: first.start });
+    if (first) jumpTo(first.blockId, first.start);
+  }
+
+  function jumpTo(blockId: string, offset: number) {
+    const blockIndex = indexById.get(blockId);
+    if (blockIndex === undefined) return;
+    moveTo({ blockIndex, offset });
     setJumps((count) => count + 1);
     setPanel(null);
     focusStage();
@@ -261,14 +274,14 @@ export const Reader = memo(function Reader({
 
   const firstShown = spread * pagesPerSpread + 1;
   const lastShown = Math.min(pageCount, (spread + 1) * pagesPerSpread);
-  const pageStatus = firstShown === lastShown
-    ? `Page ${firstShown} of ${pageCount}` : `Pages ${firstShown}–${lastShown} of ${pageCount}`;
+  const end = soFar ? ' so far' : '';
+  const pageStatus = `${firstShown === lastShown ? `Page ${firstShown}` : `Pages ${firstShown}–${lastShown}`} of ${pageCount}${end}`;
   const shownPages = isScroll
     ? null : sourcePagesOf(blocks, layout?.pages.slice(firstShown - 1, lastShown).flatMap(({ fragments }) => fragments) ?? []);
   const pdfPages = shownPages ?? (pdfPage === null ? [] : [pdfPage]);
   const share = isScroll
     ? scrollShare ?? place.blockIndex / Math.max(1, blocks.length - 1)
-    : lastShown / Math.max(1, pageCount);
+    : isPartial ? place.blockIndex / blocks.length : lastShown / Math.max(1, pageCount);
   const isAtStart = !layout || (isScroll ? share <= 0 : spread === 0);
   const isAtEnd = !layout || (isScroll ? share >= 1 : spread >= spreadCount - 1);
 
@@ -290,6 +303,7 @@ export const Reader = memo(function Reader({
       <header className="reflow-bar">
         <h3 title={title}>{title}</h3>
         <div className="reflow-buttons">
+          {chapters.length > 0 && panelButton('chapters', 'Chapters')}
           {panelButton('text', 'Text')}
           {panelButton('highlights', placed.length > 0 ? `Highlights (${placed.length})` : 'Highlights')}
           {panelButton('about', warningCount > 0 ? `Check text (${warningCount})` : 'About')}
@@ -297,6 +311,11 @@ export const Reader = memo(function Reader({
         </div>
       </header>
 
+      {panel === 'chapters' && (
+        <Panel title="Chapters" onClose={closePanel}>
+          <ChapterList chapters={chapters} soFar={soFar} onGoTo={(id) => jumpTo(id, 0)} />
+        </Panel>
+      )}
       {panel === 'text' && (
         <Panel title="Text and layout" onClose={closePanel}>
           <TextSettings
@@ -307,12 +326,12 @@ export const Reader = memo(function Reader({
       )}
       {panel === 'highlights' && (
         <Panel title="Highlights" onClose={closePanel}>
-          <HighlightList highlights={placed} isStored={isStored} onGoTo={goToHighlight} onRemove={(id) => { void removeHighlight(id); }} />
+          <HighlightList highlights={placed} soFar={soFar} isStored={isStored} onGoTo={goToHighlight} onRemove={(id) => { void removeHighlight(id); }} />
         </Panel>
       )}
       {panel === 'about' && (
         <Panel title="About this text" onClose={closePanel}>
-          <CoverageNotes notes={notes} summary={plainSummary(text)} />
+          <CoverageNotes notes={notes} summary={plainSummary(text, soFar !== null)} soFar={soFar} advice={advice} />
         </Panel>
       )}
 
@@ -361,9 +380,9 @@ export const Reader = memo(function Reader({
         </ActionButton>
         <div className="reflow-progress">
           <p role="status">
-            {!layout || layoutState === 'slow' ? 'Laying out pages…' : (
+            {!layout || isPartial || layoutState === 'slow' ? 'Laying out pages…' : (
               <>
-                {isScroll ? `${Math.round(share * 100)}% of the text` : pageStatus}
+                {isScroll ? `${Math.round(share * 100)}% of the text${end}` : pageStatus}
                 {pdfPages.length > 0 && <span className="reflow-pdf-page"><span> · </span>PDF {formatPages(pdfPages)}</span>}
               </>
             )}

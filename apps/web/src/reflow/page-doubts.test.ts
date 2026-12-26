@@ -62,17 +62,33 @@ describe('what may be wrong with a page', () => {
     expect(before({ ...book([]), blocks: [] })).toEqual([]);
   });
 
-  it('is said once for pages in a row, and one page without it does not end the row', () => {
+  it('counts pages in a row as one place, and one page without it does not end the row', () => {
     expect(before(book([clean, unordered, unordered, unordered, clean, unordered, clean, clean, unordered, clean]))).toEqual([
       [1, `2: ${orderOn('pages 2–4 and 6')}`], [8, `9: ${orderOn('page 9')}`],
     ]);
     // A page without text cannot end a row either.
-    expect(before(book([clean, unordered, { picture: true }, { picture: true }, unordered, clean, clean]))).toEqual([[1, `2: ${orderOn('pages 2 and 5')}`]]);
+    expect(before(book([clean, unordered, { picture: true }, { picture: true }, unordered, clean, clean]))).toEqual([
+      [1, `2: ${orderOn('pages 2 and 5')}`], [4, `5: ${orderOn('pages 2 and 5')}`],
+    ]);
   });
 
-  it('does not list a long broken row page by page', () => {
+  it('is said on each page of a short row', () => {
+    const text = orderOn('pages 2–4');
+    expect(before(book([clean, unordered, unordered, unordered, clean, clean]))).toEqual([[1, `2: ${text}`], [2, `3: ${text}`], [3, `4: ${text}`]]);
+  });
+
+  it('is said again in a long row where a chapter starts, and never far apart', () => {
+    const row = (from: number, to: number, length = 40) => book(Array.from({ length }, (_, index) => (index >= from && index <= to ? unordered : clean)));
+    const pagesOf = (document: ReflowDocument, chapters: number[]) => [...bookFacts(document, new Map(), chapters).startNotices.keys()];
+    expect(pagesOf(row(4, 11), [0, 7, 30])).toEqual([4, 7]);
+    expect(pagesOf(row(4, 11), [])).toEqual([4]);
+    expect(pagesOf(row(4, 30), [0, 7])).toEqual([4, 7, 17, 27]);
+  });
+
+  it('does not list the pages of a long broken row', () => {
     const pages = Array.from({ length: 24 }, (_, index) => (index > 5 && index < 17 && index % 2 === 0 ? unordered : clean));
-    expect(before(book(pages))).toEqual([[6, `7: ${orderOn('page 7 and others up to page 17')}`]]);
+    const text = orderOn('page 7 and others up to page 17');
+    expect(before(book(pages))).toEqual([[6, `7: ${text}`], [16, `17: ${text}`]]);
   });
 
   it('is said at the start when it goes for the whole book', () => {
@@ -86,6 +102,7 @@ describe('what may be wrong with a page', () => {
     const garbled: Page = { warnings: ['possible-garbled-text'] };
     expect(before(book([clean, both, garbled, garbled, clean, clean, clean]))).toEqual([
       [1, `2: ${orderOn('page 2')} On PDF pages 2–4, some characters may be wrong.`],
+      [2, '3: On PDF pages 2–4, some characters may be wrong.'], [3, '4: On PDF pages 2–4, some characters may be wrong.'],
     ]);
   });
 });
@@ -109,7 +126,8 @@ describe('text that was read from a scan', () => {
   });
 
   it('is not announced twice for the same pages', () => {
-    expect(before(book([clean, clean, poor, poor, clean, clean]))).toEqual([[2, '3: On PDF pages 3–4, the scan was hard to read, so expect mistakes in the text.']]);
+    const text = 'On PDF pages 3–4, the scan was hard to read, so expect mistakes in the text.';
+    expect(before(book([clean, clean, poor, poor, clean, clean]))).toEqual([[2, `3: ${text}`], [3, `4: ${text}`]]);
     expect(before(book([poor, poor, poor, poor]))).toEqual([[0, '1: Throughout this book, the scan was hard to read, so expect mistakes in the text.']]);
   });
 });
@@ -143,6 +161,14 @@ describe('the place of a notice', () => {
     second!.sources = [second!, third!, fourth!].map(({ sources: [span] }, index) => ({ ...span!, start: index * 4, end: index * 4 + 4 }));
     document.blocks = [first!, second!, last!];
     expect(before(document)).toEqual([[1, `3: ${orderOn('page 3')}`, '4: On PDF page 4, some characters may be wrong.']]);
+  });
+
+  it('says the same once where two pages of a row start in one paragraph', () => {
+    const document = book([clean, unordered, unordered, clean, clean, clean]);
+    const [first, second, third, ...rest] = document.blocks;
+    second!.sources = [{ ...second!.sources[0]!, end: 4 }, { ...third!.sources[0]!, start: 4 }];
+    document.blocks = [first!, second!, ...rest];
+    expect(before(document)).toEqual([[1, `2: ${orderOn('pages 2–3')}`]]);
   });
 });
 

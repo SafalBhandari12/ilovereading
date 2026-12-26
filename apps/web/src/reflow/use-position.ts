@@ -17,11 +17,20 @@ export function usePosition(file: BookFile) {
   const [problem, setProblem] = useState<string | null>(null);
   const waiting = useRef<Place | null>(null);
   const isWriting = useRef(false);
+  const [isAdviceSeen, setIsAdviceSeen] = useState(false);
+  const adviceSeen = useRef(false);
 
   useEffect(() => {
     let isActive = true;
     file.position().then(
-      (loaded) => { if (isActive) setPosition((moved) => moved ?? loaded ?? null); },
+      (loaded) => {
+        if (!isActive) return;
+        if (loaded?.adviceSeen) {
+          adviceSeen.current = true;
+          setIsAdviceSeen(true);
+        }
+        setPosition((moved) => moved ?? loaded ?? null);
+      },
       () => { if (isActive) setPosition((moved) => moved ?? null); },
     );
     return () => { isActive = false; };
@@ -36,7 +45,7 @@ export function usePosition(file: BookFile) {
       for (let place = waiting.current; place; place = waiting.current) {
         waiting.current = null;
         try {
-          await file.savePosition(place.mode, place.locator);
+          await file.savePosition(place.mode, place.locator, adviceSeen.current);
           setProblem(null);
         } catch (error) {
           setProblem(`Your place could not be saved. ${explainUnsaved(toStorageError(error).code, displayName(file.name))}`);
@@ -46,5 +55,14 @@ export function usePosition(file: BookFile) {
     })();
   }, [file]);
 
-  return { position, problem, move };
+  /** Moves without storing it, for what the reader did not choose. */
+  const show = useCallback((mode: ReadingMode, locator: Locator) => setPosition({ mode, locator }), []);
+
+  /** Stored with the next move. */
+  const answerAdvice = useCallback(() => {
+    adviceSeen.current = true;
+    setIsAdviceSeen(true);
+  }, []);
+
+  return { position, problem, move, show, isAdviceSeen, answerAdvice };
 }

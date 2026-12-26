@@ -62,12 +62,25 @@ export function toCanonicalBox({ x0, y0, x1, y1 }: { x0: number; y0: number; x1:
   return boxAround(toCanonicalPoint(placement, x0, y0), toCanonicalPoint(placement, x1, y1));
 }
 
+/**
+ * Tesseract sometimes gives a word a box that covers the start of the next word of its line.
+ * Reconstruction reads overlapping words as doubtful, so such a box ends where the next word starts.
+ */
+function endBeforeNext({ bbox }: OcrWord, next: OcrWord | undefined): OcrWord['bbox'] {
+  if (!next || next.bbox.x0 <= bbox.x0 || next.bbox.x0 >= bbox.x1) return bbox;
+  const shared = Math.min(bbox.y1, next.bbox.y1) - Math.max(bbox.y0, next.bbox.y0);
+  const isSameLine = shared > Math.min(bbox.y1 - bbox.y0, next.bbox.y1 - next.bbox.y0) / 2;
+  return isSameLine ? { ...bbox, x1: next.bbox.x0 } : bbox;
+}
+
 /** Turns recognized words in raster pixels into canonical runs. Words without text are omitted. */
 export function toCanonicalRuns(words: readonly OcrWord[], raster: RasterPlacement): TextRun[] {
   const placement = readPlacement(raster);
   const pixelsPerUnit = Math.sqrt(Math.abs(placement.determinant));
-  return words.flatMap(({ text, confidence, bbox, lineHeight }) => {
-    if (!text.trim()) return [];
+  const readable = words.filter(({ text }) => text.trim());
+  return readable.map((word, index) => {
+    const { text, confidence, lineHeight } = word;
+    const bbox = endBeforeNext(word, readable[index + 1]);
     const run: TextRun = {
       text,
       bbox: boxAround(
@@ -78,6 +91,6 @@ export function toCanonicalRuns(words: readonly OcrWord[], raster: RasterPlaceme
       fontSize: clamp((lineHeight > 0 ? lineHeight : bbox.y1 - bbox.y0) / pixelsPerUnit / placement.height),
       confidence: Math.min(100, Math.max(0, confidence)),
     };
-    return [run];
+    return run;
   });
 }

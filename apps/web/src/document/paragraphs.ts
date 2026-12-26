@@ -1,17 +1,22 @@
 import { areaOf, centerInside, heightOf, median, middleOf, overlap, overlapArea, unionAll, widthOf } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import { isOptions, isRegion, isTabular, joinRegions, piecesOf, segmentText, startsWithMark, toRows } from './layout.ts';
+import { isNoteNumber, isOptions, isRegion, isTabular, joinRegions, piecesOf, segmentText, startsWithMark, toRows } from './layout.ts';
 import type { Leaf, Region, Row, Segment } from './layout.ts';
-import { isCaption } from './figures.ts';
+import { isCaption, readCaption } from './figures.ts';
 import { belongsToEquation, findLetterGrid, findPlainTable, isEquation, isFormulaPart, isWordless, isWordlessFormula } from './regions.ts';
 import { endsSentence, enumerator, isMonospaced } from './text.ts';
+import type { VerseColumn, VerseLine } from './verse.ts';
 
 export type TextDraft = {
   kind: 'text';
   type: 'heading' | 'paragraph' | 'listItem' | 'caption';
   pageIndex: number;
   /** Source rows with their page, because a paragraph may continue on the next one. */
-  rows: { row: Row; pageIndex: number }[];
+  rows: { row: Row; pageIndex: number; verse?: VerseLine }[];
+  /** Lines of a poem, which end where the author wanted. */
+  isVerse?: true;
+  /** The page or column ended inside a sentence of the poem, which goes on here. */
+  continuesVerse?: true;
   size: number;
   /** First text of its column or directly after a region, where a paragraph may resume. */
   resumes: boolean;
@@ -59,7 +64,7 @@ export type Column = {
 };
 
 /** The end of an entry of a contents page. */
-const leadsToPage = /(?:[.·…]\s?){4,}\s?(?:\d{1,5}(?: [A-Z])?|[ivxlc]{1,7})$/i;
+export const leadsToPage = /(?:[.·…]\s?){4,}\s?(?:\d{1,5}(?: [A-Z])?|[ivxlc]{1,7})$/i;
 const bullet = /^[•◦▪▸‣●○■□–—*·\p{Co}-]\s+\S/u;
 const dash = /^[–—-]\s/;
 const capitalLetter = /^([A-Z])\.\s+\S/;
@@ -162,10 +167,21 @@ function takeTallFormulas(rows: Row[]): Region[] {
 
 const atMargin = /^(?:\(\d{1,3}(?:\.\d+)?[a-z]?\)|[^\p{L}\p{N}\s]{1,2})$/u;
 
+/** What an actor does, set in italics at the end of the line it goes with: "She exits." */
+const isStageDirection = ({ pieces }: Segment, text: string) => /^[[(]?\p{Lu}/u.test(text) && text.split(' ').length <= 5 &&
+  pieces.every(({ run }) => run.italic === true) && /[.\])]$/.test(text);
+
+/** Short exercises beside each other, whose numbers count on from left to right. */
+function countsOn(texts: readonly string[]) {
+  const numbers = texts.flatMap((text) => /^\((\d{1,3})\)\s/.exec(text)?.[1] ?? []).map(Number);
+  return numbers.length >= 2 && /^\(/.test(texts[0]!) && numbers.every((number, index) => index === 0 || number === numbers[index - 1]! + 1);
+}
+
 /** Formulas side by side, or a line with its number, a sign or the end mark of a proof at the margin. */
 function isReadAcross({ segments }: Row) {
   const texts = segments.map(segmentText);
-  if (texts.length === 2 && atMargin.test(texts[1]!)) return true;
+  if (countsOn(texts)) return true;
+  if (texts.length === 2 && (atMargin.test(texts[1]!) || (isStageDirection(segments[1]!, texts[1]!) && !isStageDirection(segments[0]!, texts[0]!)))) return true;
   return texts.some((text) => /[=<>≤≥⩽⩾≈≠≡∝→:]/.test(text)) && texts.every((text) => isWordless(text) || atMargin.test(text));
 }
 
@@ -191,7 +207,7 @@ export function readColumn(
 ): Column | null {
   const rows = placeDropCaps(leaf.elements.flatMap((element) => isRegion(element) ? [] : [element.segment]), bodySize);
   const regions: Region[] = leaf.elements.flatMap((element) => isRegion(element) ? [element.region] : []);
-  const captions = new Map(leaf.elements.flatMap((element) => isRegion(element) && element.caption ? [[element.region, toRows(element.caption)] as const] : []));
+  const captions = new Map(leaf.elements.flatMap((element) => isRegion(element) && element.caption ? [[element.region, readCaption(element.caption)] as const] : []));
   // Recognition read two lines as one and mixed their words.
   for (let index = rows.length - 1; index >= 0; index -= 1) {
     if (!isRecognized(rows[index]!) || !hasMixedWords(rows[index]!)) continue;
@@ -267,7 +283,9 @@ export function readColumn(
   // One line that reaches far beyond an edge that others share, such as a page title at the foot, has no part in the margin.
   const within = Math.max(...kept.filter(({ box, size }) => box[2] < textRight - size * 3).map(({ box }) => box[2]));
   const beyond = kept.filter(({ box }) => box[2] > within);
-  if (beyond.length === 1 && kept.filter(({ box, size }) => box[2] > within - size * 0.5).length >= 5) textRight = within;
+  const atEdge = kept.filter(({ box, size }) => box[2] > within - size * 0.5).length;
+  // One that begins beyond the edge as well is only a remark beside the text.
+  if (beyond.length === 1 && (atEdge >= 5 || (atEdge >= 3 && beyond[0]!.box[0] > within))) textRight = within;
   const reaching = kept.filter(({ box, size }) => box[2] > textRight - size * 0.5).length;
   // Several lines show the margin themselves. Otherwise a figure is better evidence than one line.
   const right = reaching >= 2 || kept.length >= 4 ? textRight : Math.max(textRight, ...regions.flatMap(({ kind, box }) => kind === 'unknown' ? [] : [box[2]]));
@@ -301,8 +319,17 @@ function firstWordWidth(row: Row) {
   return widthOf(row.box) * first / Math.max(1, row.text.length);
 }
 
+/** Where the text of a footnote begins behind its small number. */
+function noteStart({ segments }: Row) {
+  const [first, second] = segments.flatMap(({ pieces }) => pieces).filter(({ text }) => text.trim());
+  return first && second && isNoteNumber(first, second) ? second.box[0] : null;
+}
+
 /** Where the text after a short term begins, which its other lines can be indented to. */
-function hangingStart({ segments, size }: Row) {
+function hangingStart(row: Row) {
+  const { segments, size } = row;
+  const note = noteStart(row);
+  if (note !== null) return note;
   const pieces = segments.flatMap((segment) => segment.pieces);
   let length = 0;
   for (const [index, piece] of pieces.entries()) {
@@ -331,10 +358,22 @@ function findHanging(rows: readonly Row[], right: number): Hanging | null {
   const lefts = rows.map(({ box }) => box[0]).filter((x) => rows.filter(at(x)).length >= 3);
   const entry = Math.min(...lefts);
   const further = median(lefts.filter((x) => x - entry > size * 0.8));
-  const [isEntry, isFurther] = [at(entry), at(further)];
+  const isEntry = at(entry);
+  // The number of a footnote opens it, also where its first line is set in.
+  const isFurther = (row: Row | undefined) => at(further)(row) && noteStart(row!) === null;
   const later = rows.flatMap((row, index) => index > 0 && isFurther(row) ? [index] : []);
   const followsFull = later.filter((index) => rows[index - 1]!.box[2] + firstWordWidth(rows[index]!) > right - size * 1.5);
   if (later.length < 3 || later.length + rows.filter(isEntry).length < rows.length * 0.8 || followsFull.length < later.length * 0.8) return null;
+  // An entry goes on in its first further line. A letter or a quotation that is set in begins with a line of its own.
+  const goesOnIn = (index: number, next: typeof isEntry) => isEntry(rows[index - 1]) && next(rows[index]) && !endsSentence(rows[index - 1]!.text) &&
+    rows[index - 1]!.box[2] + firstWordWidth(rows[index]!) > right - size * 1.5;
+  const count = (next: typeof isEntry) => rows.filter((_, index) => index > 0 && goesOnIn(index, next)).length;
+  // Recognized lines have uneven ends, so one such place among lines that run on at the edge proves nothing there.
+  const isRecognized = rows.some((row) => row.segments[0]!.pieces[0]!.run.origin === 'ocr');
+  const hung = count(isFurther);
+  if (hung === 0 || (isRecognized && hung === 1 && count(isEntry) > 1)) return null;
+  // Before the first line of a paragraph a sentence ends, also where its last line happens to be full.
+  if (followsFull.filter((index) => !endsSentence(rows[index - 1]!.text)).length < later.length * 0.5) return null;
   // One indented line after a full one can be a paragraph of its own. Two in turn, or many, cannot.
   if (later.length < 5 && !later.some((index) => isFurther(rows[index - 1]))) return null;
   const first = rows.flatMap((row, index) => isEntry(row) ? [index] : []);
@@ -384,9 +423,80 @@ function joinFormulaParts(drafts: readonly Draft[], bodySize: number) {
   return joined;
 }
 
+/** Beside a picture, lines begin and end where its shape allows. */
+function picturesBeside({ pictures }: Column, { left, right }: ColumnEdges, row: Row, side: -1 | 1) {
+  return pictures.filter((picture) => middleOf(row.box) > picture[1] - row.size && middleOf(row.box) < picture[3] + row.size && (side > 0
+    ? picture[0] > row.box[0] + row.size && picture[0] < right + row.size
+    : picture[2] < row.box[2] - row.size && picture[2] > left - row.size));
+}
+
+const opensWithMark = (row: Row, marks: readonly Box[]) => startsWithMark(row.segments[0]!) || bullet.test(row.text) || marks.some((mark) =>
+  centerInside(mark, [row.box[0] - row.size * 2.5, row.box[1], row.box[0], row.box[3]]));
+
+/** Lines of a speech in prose: its later lines go on in small letters. In verse, nearly every line has a capital. */
+function findProseSpeeches(rows: readonly Row[]) {
+  const found = new Set<Row>();
+  for (let from = 0; from < rows.length;) {
+    let to = from + 1;
+    while (rows[to] && rows[to]!.segments[0]!.opensEntry !== true && middleOf(rows[to]!.box) - middleOf(rows[to - 1]!.box) < rows[to]!.size * 1.8) to += 1;
+    const [speech, later] = [rows.slice(from, to), rows.slice(from + 1, to)];
+    const isSpeech = rows[from]!.segments[0]!.opensEntry === true;
+    if (isSpeech && later.filter(({ text }) => /^\p{Ll}/u.test(text)).length > later.length * 0.4) for (const row of speech) found.add(row);
+    from = to;
+  }
+  return found;
+}
+
+/** The lines of a column as they are looked at for verse, in stretches without a picture between them. */
+export function toVerseColumns(column: Column, edges: ColumnEdges, documentPitch: number, bodySize: number): VerseColumn[] {
+  const stretches: Row[][] = [[]];
+  for (const item of column.items) {
+    if ('row' in item) stretches.at(-1)!.push(item.row);
+    else stretches.push([]);
+  }
+  const speeches = findProseSpeeches(column.items.flatMap((item) => 'row' in item ? [item.row] : []));
+  return stretches.filter(({ length }) => length > 0).map((rows) => ({
+    rows, pitch: column.pitches.length >= 3 ? median(column.pitches) : documentPitch,
+    edgeOf: (row) => Math.min(edges.right, ...picturesBeside(column, edges, row, 1).map((picture) => picture[0])),
+    isOther: (row) => speeches.has(row) || isDisplaySize(row, row.size, bodySize) || opensWithMark(row, column.marks) || leadsToPage.test(row.text) || row.bold || isCaption(row, bodySize),
+  }));
+}
+
+/** List items and footnotes with their further lines, which often begin where the paragraphs around the list are indented to. */
+function findListRows(rows: readonly Row[], marks: readonly Box[]) {
+  let item: Row | undefined;
+  return new Set(rows.filter((row) => {
+    if (opensWithMark(row, marks) || enumerator.test(row.text) || noteStart(row) !== null) item = row;
+    else if (item && row.box[0] < item.box[0] + row.size * 0.5) item = undefined;
+    return item !== undefined;
+  }));
+}
+
+/** Where entries hang, apart for the lists of a column and for the text between them. */
+function findEntries(rows: readonly Row[], right: number, marks: readonly Box[]) {
+  const inList = findListRows(rows, marks);
+  const text = findHanging(rows.filter((row) => !inList.has(row)), right);
+  const all = findHanging(rows, right);
+  const atEdge = rows.filter(({ box, size }) => all !== null && Math.abs(box[0] - all.entry) < size * 0.4);
+  // Among paragraphs, the text of a list begins where they are indented to, which says nothing about them.
+  const list = atEdge.filter((row) => inList.has(row)).length >= atEdge.length * 0.7 ? all : text;
+  return (row: Row) => inList.has(row) ? list : text;
+}
+
+const isItalic = ({ segments }: Row) => segments.every(({ pieces }) => pieces.every(({ run }) => run.italic === true));
+
+/** A title in bold that opens a paragraph and ends in its second line. */
+const goesOnBold = (previous: Row, row: Row) => previous.bold && !endsSentence(previous.text) && row.segments[0]!.pieces[0]!.run.bold === true && /^\p{Ll}/u.test(row.text);
+
+/** A whole line in italics after an upright line that ended its sentence: a quoted poem or an example begins. */
+export const turnsItalic = (previous: Row, row: Row) => isItalic(row) && /(?:\p{L}.*){6}/u.test(row.text) && (endsSentence(previous.text) || /:$/.test(previous.text)) &&
+  !previous.segments.at(-1)!.pieces.at(-1)!.run.italic;
+
 /** Splits one column into headings, paragraphs, list items, captions and regions. */
-export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: number, bodySize: number): Draft[] {
-  const { items, pageIndex, pitches, marks, pictures, cell } = column;
+export function readBlocks(
+  column: Column, edges: ColumnEdges, documentPitch: number, bodySize: number, verse: ReadonlyMap<Row, VerseLine> = new Map(),
+): Draft[] {
+  const { items, pageIndex, pitches, marks, cell } = column;
   const rows = items.flatMap((item) => 'row' in item ? [item.row] : []);
   const { left, right } = edges;
   const pitchRatio = pitches.length >= 3 ? median(pitches) : documentPitch;
@@ -396,12 +506,8 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
   let previous: Row | undefined;
   let resumes = true;
 
-  // Beside a picture, lines begin and end where its shape allows.
-  const besidePicture = (row: Row, side: -1 | 1) => pictures.filter((picture) =>
-    middleOf(row.box) > picture[1] - row.size && middleOf(row.box) < picture[3] + row.size && (side > 0
-      ? picture[0] > row.box[0] + row.size && picture[0] < right + row.size
-      : picture[2] < row.box[2] - row.size && picture[2] > left - row.size));
-  const entries = findHanging(rows.filter((row) => besidePicture(row, -1).length === 0), right);
+  const besidePicture = (row: Row, side: -1 | 1) => picturesBeside(column, edges, row, side);
+  const entriesAt = findEntries(rows.filter((row) => besidePicture(row, -1).length === 0), right, marks);
 
   const rowAt = (index: number) => {
     const item = items[index];
@@ -440,6 +546,22 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
       continue;
     }
     const { row } = item;
+    const line = verse.get(row);
+    if (line) {
+      if (line.opens || !open?.isVerse) {
+        open = {
+          kind: 'text', type: 'paragraph', isVerse: true, pageIndex, rows: [], size: row.size,
+          resumes: resumes && !cell, startsNew: true, full: false, nearlyFull: false, isolated: false, cell,
+        };
+        drafts.push(open);
+      }
+      open.rows.push({ row, pageIndex, verse: line });
+      resumes = false;
+      listTextStart = null;
+      previous = row;
+      continue;
+    }
+    if (open?.isVerse) open = null;
     // Large type is set tighter than body text.
     const pitch = Math.min(row.size * pitchRatio, bodySize * pitchRatio + Math.max(0, row.size - bodySize) * 1.2);
     if (isEquation(row, previous, rowAt(index + 1), left, pitch)) {
@@ -472,7 +594,7 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     const finished = previous !== undefined && !isRecognized(row) && endsSentence(previous.text);
     const spaced = step > pitch * (finished ? 1.25 : 1.35);
     const restyled = previous !== undefined &&
-      (!sameSize(previous.size, row.size, sizeTolerance(row)) || previous.bold !== row.bold);
+      (!sameSize(previous.size, row.size, sizeTolerance(row)) || (previous.bold !== row.bold && !goesOnBold(previous, row)) || turnsItalic(previous, row));
     const previousIndent = previous ? previous.box[0] - left : 0;
     // Quotations and verse are indented on every line and have a right edge of their own.
     const inBlock = indent > row.size * 0.7 && Math.abs(previousIndent - indent) < row.size * 0.3;
@@ -498,6 +620,7 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
     const newIndent = indent > row.size * 0.7 && !hanging && !isMoved && (
       previousIndent < indent - row.size * 0.5 || (previous !== undefined && (endedShort || (endsSentence(previous.text) && !isQuotation)))
     );
+    const entries = entriesAt(row);
     // Titles are centred or ragged, so their line ends say nothing about paragraphs.
     const isLater = (other: Row | undefined) => entries !== null && other !== undefined && Math.abs(other.box[0] - entries.further) < other.size * 0.4;
     const isEntry = row.segments[0]!.opensEntry === true || entries !== null && Math.abs(row.box[0] - entries.entry) < row.size * 0.4 && (entries.onlyEntries || isLater(previous) || isLater(rowAt(index + 1)));
@@ -505,8 +628,13 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
       isDisplaySize(row, row.size, bodySize);
     const opensCaption = isCaption(row, bodySize) && (!previous || spaced || endedShort || restyled);
 
+    // The further lines of an entry follow full ones.
+    const isFurther = isLater(row) && !(endedShort && previous!.box[2] < edge - row.size * 8);
+    // Long words leave room at the end of a line that goes on.
+    const inItem = hanging && open !== null && !endsSentence(previous!.text) && previous!.box[2] > left + (edge - left) * 0.75;
+    const inSpeech = hanging && /^\p{Ll}/u.test(row.text) && open?.rows[0]!.row.segments[0]!.opensEntry === true;
     const afterEntry = previous !== undefined && leadsToPage.test(previous.text);
-    if (!open || spaced || afterEntry || restyled || isList || opensCaption || (previous && isOptions(previous)) || isEntry || (!continuesTitle && !isLater(row) && !isBroken && (newIndent || endedShort))) {
+    if (!open || spaced || afterEntry || restyled || isList || opensCaption || (previous && isOptions(previous)) || isEntry || (!continuesTitle && !isFurther && !isBroken && !inSpeech && !inItem && (newIndent || endedShort))) {
       open = {
         kind: 'text', type: isList ? 'listItem' : opensCaption ? 'caption' : 'paragraph', pageIndex,
         rows: [], size: row.size, resumes: resumes && !cell, startsNew: isEntry || (indent > row.size * 0.7 && !isList),
@@ -516,14 +644,18 @@ export function readBlocks(column: Column, edges: ColumnEdges, documentPitch: nu
       resumes = false;
       const marker: number = isList && !marked && !ticked ? row.text.indexOf(' ') + 1 : 0;
       const textSegment = row.segments[1];
-      listTextStart = !isList ? hangingStart(row) : textSegment && segmentText(row.segments[0]!).length <= marker
+      const next = rowAt(index + 1);
+      // The further lines of a speech are set in below its name.
+      const isSpeech = row.segments[0]!.opensEntry === true && next !== undefined && next.box[0] > row.box[0] + row.size * 0.5;
+      listTextStart = isSpeech ? next.box[0] : !isList ? hangingStart(row) : textSegment && segmentText(row.segments[0]!).length <= marker
         ? textSegment.box[0]
         : ticked ? row.segments[0]!.pieces[0]!.box[0] : row.box[0] + widthOf(row.box) * marker / row.text.length;
     }
     open.rows.push({ row, pageIndex });
     const isEnd = edges.unknown === true || leadsToPage.test(row.text);
-    open.full = !isEnd && row.box[2] >= right - row.size * 2;
-    open.nearlyFull = !isEnd && row.box[2] >= right - Math.max(row.size * 2, (right - left) * 0.25);
+    const rowRight = Math.min(right, ...besidePicture(row, 1).map((picture) => picture[0]));
+    open.full = !isEnd && row.box[2] >= rowRight - row.size * 2;
+    open.nearlyFull = !isEnd && row.box[2] >= rowRight - Math.max(row.size * 2, (rowRight - left) * 0.25);
     previous = row;
   }
   return joinFormulaParts(drafts, bodySize);

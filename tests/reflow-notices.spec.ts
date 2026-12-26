@@ -90,11 +90,11 @@ const plain: SourcePage = {};
 test.describe('notices about text that may be wrong', () => {
   test.use({ viewport: { width: 1280, height: 800 }, contextOptions: { reducedMotion: 'reduce' } });
 
-  test('stand before the text of the page, once, and open the original', async ({ page }) => {
+  test('stand before the text of each page they are about, and open the original', async ({ page }) => {
     await open(page, [plain, { foreign: true, unknown: true }, plain, plain, { foreign: true, heading: true }, { foreign: true }, { foreign: true }, plain]);
     const seen = await walk(page);
     expect(seen.flatMap(({ notices }) => notices)).toEqual([
-      `${orderOn('page 2')} Some characters may also be wrong.`, orderOn('pages 5–7'),
+      `${orderOn('page 2')} Some characters may also be wrong.`, ...Array<string>(3).fill(orderOn('pages 5–7')),
     ]);
 
     await page.keyboard.press('Home');
@@ -105,6 +105,12 @@ test.describe('notices about text that may be wrong', () => {
     expect(text.y - note.y - note.height).toBeLessThan(30);
     await notes(page).getByRole('button', { name: 'View original page 2' }).click();
     await expect(originalStatus(page)).toHaveText('Original page 2 of 8');
+  });
+
+  test('come back at each chapter when more pages in a row have the same doubt', async ({ page }) => {
+    await open(page, [plain, ...Array.from({ length: 6 }, (_, index): SourcePage => ({ foreign: true, ...(index % 3 === 0 ? { heading: true } : {}) })), ...Array<SourcePage>(8).fill(plain)]);
+    const seen = await walk(page);
+    expect(seen.flatMap(({ notices }) => notices)).toEqual(Array(2).fill(orderOn('pages 2–7')));
   });
 
   test('are said once at the start when they go for the whole book', async ({ page }) => {

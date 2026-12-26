@@ -2,6 +2,7 @@ import { AnnotationMode } from 'pdfjs-dist';
 import type { PDFPageProxy } from 'pdfjs-dist';
 import { lowOcrConfidence } from '../document/model';
 import type { NormBox, PageWarning, SourcePage, TextRun } from '../document/model';
+import { drawScan } from '../document/plain-scan';
 import { recognizeEnglish } from '../english-ocr';
 import { toCanonicalBox, toCanonicalRuns, toRasterBox } from './canonical-words';
 import { findUnreadInk, wordsThatExplainInk } from './find-ink';
@@ -11,7 +12,7 @@ import { planOcr } from './plan-ocr';
 import type { OcrPlan } from './plan-ocr';
 import type { GrayRaster } from './prepare-raster';
 import { estimateNoise, estimateUnevenness, flattenRaster, smoothRaster, toGray, toImageData } from './prepare-raster';
-import { countReadable, isGarbled } from './text-quality';
+import { countReadable, staysGarbled } from './text-quality';
 
 // Measured in docs/agents/ocr-quality.md, proposed in ADR 0006.
 export const ocrDpi = 200;
@@ -69,6 +70,7 @@ async function renderArea(
   const canvas = document.createElement('canvas');
   canvas.width = bounds.width;
   canvas.height = bounds.height;
+  if (drawScan(page, canvas, viewport)) return { canvas, viewport };
   const render = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE });
   const cancel = () => render.cancel();
   signal.addEventListener('abort', cancel, { once: true });
@@ -186,8 +188,7 @@ export async function recognizeSourcePageWithReport(
     if (pageStaysUnread || (confidence !== null && confidence < lowOcrConfidence)) {
       warnings.add('low-confidence-ocr');
     }
-    const garbledRemains = runs.some(({ text, origin }) => origin === 'digital' && isGarbled(text));
-    if (garbledRemains) warnings.add('possible-garbled-text');
+    if (staysGarbled(runs.flatMap(({ text, origin }) => origin === 'digital' ? [text] : []))) warnings.add('possible-garbled-text');
     else if (digitalLayer !== 'unchecked') warnings.delete('possible-garbled-text');
     return {
       page: { ...sourcePage, runs, ...(unreadInk ? { unreadInk } : {}), warnings: [...warnings] },

@@ -2,7 +2,7 @@
 
 **Assignment owner** `storage`. Lead integrates and publishes.
 
-**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2). The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
+**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2), and reading pages ahead (M3). The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
 
 **Owned paths** `apps/web/src/storage/`, `tests/storage.spec.ts`, `tests/persistence.spec.ts`, `scripts/large-pdf.mjs`, `scripts/large-pdf-measure.mjs`, this file and ADR 0008. The offline setup (`apps/web/src/offline-setup.tsx`, `apps/web/build/`, `tests/offline-lab.spec.ts`) is described in [ADR 0004](../adr/0004-offline-lab-cache.md).
 
@@ -16,7 +16,7 @@ The UI never touches IndexedDB or private files. It uses these functions.
 | `idb.ts` | One lazy connection per tab or worker. Fails as `blocked` while an older tab keeps the database open, and as `newer` for a later schema. |
 | `journal.ts` | Books and imports. `deleteBookRecord` removes a book from every store in one transaction. |
 | `book-pages.ts` | Extracted pages and the resume point. `textVersions` is here. |
-| `read-pages.ts` | `readPages`, the only code that turns a PDF into text. It hands over each page before the next starts. |
+| `read-pages.ts` | `readPages`, the only code that turns a PDF into text. Pages are saved one after another in order. Meanwhile only the extraction of the next page is prepared, never its recognition. |
 | `prepare-book.ts` | `prepareBook(bookId, options)`. Runs `readPages` for a stored book under a lock, from the first page that is missing or out of date. |
 | `reading.ts` | Highlights and the reading position of a book. |
 | `open-stored-pdf.ts` | `openStoredPdf(id, { password?, onReadError? })` resolves to `{ fileId, promise, close, isHeavy }`. |
@@ -27,7 +27,9 @@ The UI never touches IndexedDB or private files. It uses these functions.
 | `persistence.ts` | Asks the browser to keep the files, once after the first added book of a visit. |
 | `stored-books.tsx`, `copy-status.tsx`, `storage-use.tsx` | The list of books in the Reader, the state of a copy, and the space in use. |
 
-- **Raise `textVersions`** when `document/extract-page.ts` or the recognition finds something else in the same file. Changes to `reconstruct.ts` need nothing, because the book is rebuilt at each opening. A new `extraction` version does not read pages with recognized text again. The reasons are in ADR 0010.
+- **Raise `textVersions`** when `document/extract-page.ts` or the recognition finds something else in the same file. Changes to `reconstruct.ts` need nothing, because the book is rebuilt at each opening. Both versions are 2 since M3: the extraction sees tall signs and hidden text layers, and the recognition cuts word boxes that overlap. Books stored by M2 are read again when they are opened, and their old text stays readable meanwhile. A new `extraction` version does not read pages with recognized text again. The reasons are in ADR 0010.
+- The page with index 0 also holds `outline`, the table of contents of the PDF. It is read when a pass over the pages starts at the first page.
+- A tab that is closed gives up its preparation at `pagehide`. Before that, Chromium could keep the closed tab and its lock for up to 48 seconds. Now another tab goes on after 0.4 to 1.5 seconds (12 runs).
 - `onReadError` fires when the file stops being readable while open. PDF.js would leave later requests for the same bytes waiting.
 - `isHeavy()` is true after 64 MiB have been read. PDF.js keeps what it reads, so both the preparation and the reader then open the file again.
 - Each opened file has its own PDF.js worker, and `close()` terminates that worker after one second if PDF.js has not finished cleaning up. A unit test compares its security options with `openPdf`.
@@ -38,6 +40,20 @@ The UI never touches IndexedDB or private files. It uses these functions.
 - `displayName` in `apps/web/src/file-name.ts` makes a file name safe to show. The stored name is not changed.
 
 ## Measurements
+
+### M3, 2026-12-27
+
+The 1,000-page file of 2.9 MB, a production build of M2 and one of M3, one after the other on the machine described below, in headless Chromium. One run for the preparation, two for a new browser, four for a reload.
+
+| | M2 | M3 |
+| --- | --- | --- |
+| Import until the first page can be read as a book, s | 15.6 | 1.8 |
+| Import until all pages are prepared, s | 15.6 | 11.9 |
+| Open the prepared book in a new browser, until a page of text shows, s | 5.1, 5.1 | 4.2, 3.0 |
+| Reload the open book, until a page of text shows, s | 4.5 to 5.0 | 2.9 to 3.0 |
+| Reload the open book, until the page numbers show, s | 4.5 to 5.0 | 3.7 to 4.3 |
+
+What is left of the time is building the text from its pages, because the finished text is not stored.
 
 ### M2, 2026-12-26
 
@@ -125,17 +141,16 @@ Playwright's WebKit is not Safari, so this says little about Apple devices. In t
 
 ## Verification and resume point
 
-Results on 2026-12-26:
+Results of M3 on 2026-12-27:
 
 ```sh
-pnpm exec vitest run                                                        # 679 passed
+pnpm exec vitest run                                                        # 846 passed
 pnpm typecheck                                                              # clean
-READER_OUT_DIR=dist-m2 pnpm build                                           # built
-READER_OUT_DIR=dist-m2 E2E_PORT=4191 pnpm test:e2e tests/storage.spec.ts      # 30 passed
-READER_OUT_DIR=dist-m2 E2E_PORT=4191 pnpm test:e2e tests/persistence.spec.ts  # 28 passed
+READER_OUT_DIR=dist-m3 pnpm build                                           # built
+READER_OUT_DIR=dist-m3 E2E_PORT=4243 pnpm test:e2e --workers=2                # 185 passed
 ```
 
-Vite 8 allows one preview server per project, so two builders cannot run `test:e2e` at the same moment even on different ports. The second one stops with "Found another Vite preview process". Retry when the other run ends.
+The tests start `scripts/serve.mjs`. Run one browser suite at a time, because load alone can make them time out.
 
 To repeat the measurements, serve a production build and pass its address. The script creates missing files in `.cache/large-pdf/`. Delete that folder afterwards, it holds about 500 MB.
 

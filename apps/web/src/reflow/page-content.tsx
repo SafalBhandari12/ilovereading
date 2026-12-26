@@ -1,7 +1,8 @@
 import { memo, useContext, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { isTextBlock } from '../document/model';
 import type { Block, RegionBlock, TextBlock } from '../document/model';
-import { FactsContext, SourceContext } from './book-context';
+import { BlocksContext, FactsContext, SourceContext } from './book-context';
 import type { BookFacts, PageNotice } from './book-facts';
 import { leadingPictures, markerWidth, TextFragment } from './inline-text';
 import type { BlockHighlight } from './inline-text';
@@ -10,6 +11,7 @@ import type { Fragment } from './paginate';
 import { cropSize, isLowPicture, regionActionSize } from './source-geometry';
 import type { CropSize } from './source-geometry';
 import { renderCrop } from './source-render';
+import './text.css';
 
 export type ContentArea = { width: number; height: number };
 
@@ -137,7 +139,12 @@ function textClass(blocks: readonly Block[], index: number, block: TextBlock, fr
   if (!endsWithNotice && (previous?.type === 'region' || pictureAbove(blocks, index - 1) || notices.has(index - 1))) names.push('reflow-after-region');
   const hasPicture = leadingPictures(block).length > 0;
   if (hasPicture) names.push('reflow-hanging');
-  if (block.type === 'paragraph' && previous?.type === 'paragraph' && !apart.has(index)) names.push(hasPicture ? 'reflow-next-item' : 'reflow-indented');
+  const isVerse = block.lines !== undefined;
+  if (isVerse) names.push('reflow-verse');
+  if (isVerse && block.continuesLines) names.push('reflow-verse-on');
+  // A poem has space around it, like its stanzas.
+  const followsVerse = previous !== undefined && isTextBlock(previous) && previous.lines !== undefined;
+  if (block.type === 'paragraph' && !isVerse && previous?.type === 'paragraph' && !followsVerse && !apart.has(index)) names.push(hasPicture ? 'reflow-next-item' : 'reflow-indented');
   if (block.type === 'listItem' && previous?.type === 'listItem' && !apart.has(index)) names.push('reflow-next-item');
   // The source drew the bullet as a shape.
   if (block.type === 'listItem' && markerLength(block.text) === 0 && !hasPicture) names.push('reflow-unmarked');
@@ -325,5 +332,5 @@ export const PageContent = memo(function PageContent({ blocks, fragments, area, 
     }
   }
   closeList(blocks.length);
-  return content;
+  return <BlocksContext value={blocks}>{content}</BlocksContext>;
 });

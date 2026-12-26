@@ -12,19 +12,21 @@ The Reader imports every PDF before it opens it. The database `reader-library` h
 | `imports` | `id` | Unfinished copies, as in ADR 0008 |
 | `pages` | `[bookId, pageIndex]` | One `SourcePage`, with recognized text, plus the versions that made it and whether it failed |
 | `annotations` | `id`, index on `bookId` | One highlight with its locator |
-| `positions` | `bookId` | Reading mode and place |
+| `positions` | `bookId` | Reading mode, place, and `adviceSeen` once the reader has answered the advice to read the original pages |
 
 Only pages are stored, not the finished book. The book is rebuilt from its pages at each opening. A better reconstruction therefore needs no migration and no new version. The cost is about 4 seconds for 1,000 pages on the test machine. It runs in a worker that reads the pages itself, so the tab stays responsive.
 
+**Added in M3** The database keeps version 2. The first page of a book also holds the table of contents of the PDF, as an optional field of its record. It is read again with the pages, so no upgrade step is needed. While a long book is prepared for the first time, its pages so far are built into a text that is only good for now and is never stored.
+
 ## Preparing the text
 
-There is one pipeline, `readPages`. It reads a page, checks it for damage, recognizes scans, and hands the result over before the next page starts. For a stored book, the page and the next page number are saved in one transaction. Closing the tab costs at most the page being read.
+There is one pipeline, `readPages`. It reads a page, checks it for damage, recognizes scans, and hands the result over before the next page is recognized. Only the extraction of the next page runs ahead. For a stored book, the page and the next page number are saved in one transaction. Closing the tab costs at most the page being read.
 
 Each page carries an extraction version and, if it was recognized, a recognition version. After an update, the next opening starts a new pass from page 0. Old pages stay in place until their replacement is saved, so the book stays readable all the time. The reader keeps the old text until they choose to see the new one. A page that was fine is never replaced by a failed one.
 
 A new extraction version reads only pages without recognized text again. A scanned page takes seconds and its text comes from the recognition, so it waits for a new recognition version. The consequence is that an improvement to the extraction does not reach the digital parts of a page that also has recognized text. If a change matters there, raise both versions.
 
-Preparation belongs to the open book. It stops when the book is closed and goes on at the next opening. This keeps a password in memory only while its book is open. A Web Lock lets one tab prepare a book. A second tab shows the original pages, waits for the lock, and takes over when the first one finishes or is closed.
+Preparation belongs to the open book. It stops when the book is closed and goes on at the next opening. It also stops when the tab is closed, at `pagehide`, because the browser can keep a closed tab and its lock for many seconds. This keeps a password in memory only while its book is open. A Web Lock lets one tab prepare a book. A second tab shows the original pages, waits for the lock, and takes over when the first one finishes or is closed.
 
 ## Places and highlights
 

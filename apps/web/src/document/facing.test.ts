@@ -61,6 +61,16 @@ describe('two sides that are columns', () => {
     expect(read(text, list)).toEqual({ read: 'columns', proven: false });
   });
 
+  test('small type set closer below the text of one side makes no entries of the lines of both', () => {
+    const lines = Array.from({ length: 22 }, (_, index) => [...paragraph, ...answer][index % 6]!);
+    const left = side(lines, lines.map((_, row) => row), { drawn: 0 });
+    // A paragraph ends after nine lines and leaves one free.
+    const body = side(lines.slice(0, 17), lines.slice(0, 17).map((_, row) => row < 9 ? row : row + 1), { drawn: 30 });
+    const top = body.at(-1)!.box[1] + 10.5;
+    const sources: Line[] = Array.from({ length: 5 }, (_, index) => ({ box: [0, top + index * 9, 200, top + 7 + index * 9], size: 7, text: `Sailor, ${'ABCDE'[index]} (19${index}4). The ferry and its lamps.`, bold: false, drawn: [50 + index] }));
+    expect(read(left, [...body, ...sources])).toMatchObject({ read: 'columns' });
+  });
+
   test('sentences that go on through the rows are prose beside a list, not its cells', () => {
     const list = side(['Two lamps', 'One red book', 'Salt', 'Four oars', 'Tar'], [0, 1, 2, 3, 4]);
     const prose = side([[paragraph[0]!, paragraph[1]!, answer[1]!, 'from the quay beside the lamps and the ropes', answer[2]!]], [0]);

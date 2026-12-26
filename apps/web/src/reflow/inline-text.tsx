@@ -1,8 +1,9 @@
 import { Fragment as Group, useContext, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { InlineRegion, TextBlock, TextRange } from '../document/model';
+import type { InlineRegion, TextBlock, TextLine, TextRange } from '../document/model';
 import { FactsContext, SourceContext } from './book-context';
 import type { BookFacts } from './book-facts';
+import { NoteMark } from './note-mark';
 import { markerLength, splitByHighlights, splitByStyles } from './paginate';
 import type { Fragment } from './paginate';
 import { inlineSize } from './source-geometry';
@@ -55,7 +56,7 @@ function InlinePicture({ block, region }: { block: TextBlock; region: InlineRegi
 
 /** Pictures that stand where a list has its bullet. */
 export function leadingPictures(block: TextBlock) {
-  if (block.type !== 'listItem' && block.type !== 'paragraph') return [];
+  if (block.lines || (block.type !== 'listItem' && block.type !== 'paragraph')) return [];
   return (block.inlineRegions ?? []).filter(({ at, kind }) => at === 0 && (kind === 'mark' || (kind === 'icon' && block.type === 'listItem')));
 }
 
@@ -78,15 +79,25 @@ const styleElements = { superscript: 'sup', subscript: 'sub', strike: 'del' } as
 
 /** Styles nest around text that is itself unchanged, because selections and highlights count its characters. */
 function StyledText({ block, start, end }: { block: TextBlock; start: number; end: number }) {
-  if (!block.styles?.some((style) => style.start < end && style.end > start)) return block.text.slice(start, end);
-  return splitByStyles(block.text, start, end, block.styles).map((part) => (
-    <Group key={part.start}>
-      {part.kinds.reduce<ReactNode>((content, kind) => {
-        const Element = styleElements[kind];
-        return <Element>{content}</Element>;
-      }, part.text)}
-    </Group>
-  ));
+  const { styles = [], notes = [] } = block;
+  if (![...styles, ...notes].some((part) => part.start < end && part.end > start)) return block.text.slice(start, end);
+  return splitByStyles(block.text, start, end, styles, notes).map((part) => {
+    const content = part.kinds.reduce<ReactNode>((inner, kind) => {
+      const Element = styleElements[kind];
+      return <Element>{inner}</Element>;
+    }, part.text);
+    const note = notes.find((link) => link.start <= part.start && link.end > part.start);
+    return note
+      ? (
+        <NoteMark
+          key={part.start} mark={block.text.slice(note.start, note.end)} noteId={note.blockId}
+          render={(target, from) => <TextWithPictures block={target} start={from} end={target.text.length} />}
+        >
+          {content}
+        </NoteMark>
+      )
+      : <Group key={part.start}>{content}</Group>;
+  });
 }
 
 /** Longest start of a word that is kept on the line of the picture before it. */
@@ -120,39 +131,59 @@ function TextWithPictures({ block, start, end }: { block: TextBlock; start: numb
   );
 }
 
-export function TextFragment({ block, fragment: { start, end }, highlights, onHighlight }: {
+type FragmentProps = {
   block: TextBlock;
   fragment: Fragment;
   highlights: readonly BlockHighlight[];
   onHighlight: ((id: string, element: HTMLElement) => void) | undefined;
-}) {
-  const range = (from: number, to: number) => {
-    if (highlights.length === 0) return <TextWithPictures block={block} start={from} end={to} />;
-    return splitByHighlights(block.text, from, to, highlights).map((part) => {
-      const id = part.highlightIds.at(-1);
-      const text = <TextWithPictures key={part.start} block={block} start={part.start} end={part.start + part.text.length} />;
-      return id === undefined ? text : (
-        <mark
-          key={part.start} data-highlight-id={id}
-          onClick={(event) => {
-            if (window.getSelection()?.isCollapsed !== false) onHighlight?.(id, event.currentTarget);
-          }}
-        >
-          {text}
-        </mark>
-      );
-    });
-  };
+};
+
+function HighlightedText({ block, start, end, highlights, onHighlight }: Omit<FragmentProps, 'fragment'> & { start: number; end: number }) {
+  if (highlights.length === 0) return <TextWithPictures block={block} start={start} end={end} />;
+  return splitByHighlights(block.text, start, end, highlights).map((part) => {
+    const id = part.highlightIds.at(-1);
+    const text = <TextWithPictures key={part.start} block={block} start={part.start} end={part.start + part.text.length} />;
+    return id === undefined ? text : (
+      <mark
+        key={part.start} data-highlight-id={id}
+        onClick={(event) => {
+          if (window.getSelection()?.isCollapsed !== false) onHighlight?.(id, event.currentTarget);
+        }}
+      >
+        {text}
+      </mark>
+    );
+  });
+}
+
+/** The printed lines of verse that lie in [start, end). Each keeps the line break at its end, which takes no room there. */
+function VerseLines({ block, lines, start, end, ...rest }: Omit<FragmentProps, 'fragment'> & { lines: readonly TextLine[]; start: number; end: number }) {
+  return lines.map((line, index) => {
+    const from = Math.max(start, line.start);
+    const to = Math.min(end, lines[index + 1]?.start ?? block.text.length);
+    return from < to && (
+      <span
+        key={line.start} className={from > line.start ? 'reflow-line reflow-line-rest' : 'reflow-line'}
+        style={line.indent > 0 ? { '--indent': `${line.indent}em` } as CSSProperties : undefined}
+      >
+        <HighlightedText {...rest} block={block} start={from} end={to} />
+      </span>
+    );
+  });
+}
+
+export function TextFragment({ block, fragment: { start, end }, ...rest }: FragmentProps) {
+  if (block.lines) return <VerseLines {...rest} block={block} lines={block.lines} start={start} end={end} />;
   const typed = block.type === 'listItem' && start === 0 ? Math.min(markerLength(block.text), end) : 0;
   const leading = start === 0 ? leadingPictures(block) : [];
-  if (typed === 0 && leading.length === 0) return range(start, end);
+  if (typed === 0 && leading.length === 0) return <HighlightedText {...rest} block={block} start={start} end={end} />;
   return (
     <>
       <span className="reflow-marker">
         {leading.map((region, order) => <InlinePicture key={order} block={block} region={region} />)}
-        {typed > 0 && range(0, typed)}
+        {typed > 0 && <HighlightedText {...rest} block={block} start={0} end={typed} />}
       </span>
-      {range(typed, end)}
+      <HighlightedText {...rest} block={block} start={typed} end={end} />
     </>
   );
 }

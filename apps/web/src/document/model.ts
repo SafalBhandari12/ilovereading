@@ -113,9 +113,25 @@ export type InlineRegion = {
   pageIndex: number;
   /** `mark` is a tick box or bullet that shows a state, `icon` a picture, `fraction` a formula in the line. */
   kind: 'mark' | 'fraction' | 'icon';
-  /** Text inside the picture, such as "1/2". For search and screen readers, not part of the block's text. */
+  /**
+   * Text inside the picture, such as "1/2". For search, screen readers and copying, not part of the
+   * block's text. Absent when nobody knows it. textWithPictures() puts either into copied text.
+   */
   extractedText?: string;
 };
+
+/**
+ * A printed line whose end carries meaning, as in a poem. It runs from `start` to the start of the
+ * next one, and the character before each start but the first is a line break ("\n") in the text.
+ */
+export type TextLine = {
+  start: number;
+  /** Distance from the left edge of the poem, in units of the type size. */
+  indent: number;
+};
+
+/** The raised mark of a footnote, over [start, end) of the text, and the block that holds the note. */
+export type NoteLink = { start: number; end: number; blockId: string };
 
 type BlockBase = {
   /** Stable within a revision and deterministic for identical input. */
@@ -126,7 +142,16 @@ type BlockBase = {
   confidence: number | null;
 };
 
-export type TextBlock = BlockBase & { styles?: InlineStyle[]; inlineRegions?: InlineRegion[] } & (
+export type TextBlock = BlockBase & {
+  styles?: InlineStyle[];
+  inlineRegions?: InlineRegion[];
+  /** Verse and other text with line ends of its own. Without it, line breaks mean nothing. One block is one stanza or speech. */
+  lines?: TextLine[];
+  /** Marks of footnotes whose note stands on the same page. Marks without a sure answer are left out. */
+  notes?: NoteLink[];
+  /** This verse goes on from the block before it. Only the end of a page or column parts them, and no space. */
+  continuesLines?: true;
+} & (
   | { type: 'heading'; level: 1 | 2 | 3; text: string }
   | { type: 'paragraph'; text: string }
   | { type: 'listItem'; text: string }
@@ -157,10 +182,22 @@ export type PageCoverage = {
   inBlocks: number;
   inRegions: number;
   /** Repeated running headers, footers and page numbers, and text that the page does not show, all retained here. */
-  excluded: { text: string; bbox: NormBox; reason: 'running-header' | 'running-footer' | 'page-number' | 'not-visible' }[];
+  excluded: {
+    text: string; bbox: NormBox; reason: 'running-header' | 'running-footer' | 'page-number' | 'not-visible';
+    /** A number in the margin that counts the printed lines, and no page number. */
+    isLineNumber?: true;
+    /** Set together with isLineNumber where the number counts paragraphs and not lines. */
+    isParagraphNumber?: true;
+  }[];
   /** Drawing left out of the text. Anything that may carry meaning also sets a warning. */
   omittedGraphics?: { bbox: NormBox; reason: 'decoration' | 'bullet' | 'text-background' | 'unplaced' }[];
   warnings: PageWarning[];
+};
+
+/** Says that the document as a whole is better read as its original pages, and why. Absent for all others. */
+export type DocumentAdvice = {
+  view: 'original';
+  reasons: ('mathematics' | 'mostly-pictures' | 'poor-scan' | 'uncertain-order')[];
 };
 
 export type ReflowDocument = {
@@ -168,6 +205,7 @@ export type ReflowDocument = {
   revisionId: string;
   blocks: Block[];
   coverage: PageCoverage[];
+  advice?: DocumentAdvice;
 };
 
 /** Text position that survives typography and layout changes. Never a generated page number. */

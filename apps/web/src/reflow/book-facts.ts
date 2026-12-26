@@ -55,7 +55,7 @@ function startOf(blocks: ReflowDocument['blocks'], pageIndex: number) {
 }
 
 /** All that is said about a page is one notice, except for marks at the exact place where something is missing. */
-export function pageNotices(document: ReflowDocument) {
+export function pageNotices(document: ReflowDocument, chapterPages: readonly number[] = []) {
   const { blocks, coverage } = document;
   const startNotices: Notices = new Map();
   const notices: Notices = new Map();
@@ -77,8 +77,12 @@ export function pageNotices(document: ReflowDocument) {
   ))]));
   const textOf = (pageIndex: number, isAtEnd: boolean) => (missing.get(pageIndex) ?? []).map(({ text }) => text(pageName(pageIndex), isAtEnd));
 
-  for (const { pageIndex, isWholeBook, text } of pageDoubts(document)) {
+  const said = new Set<string>();
+  for (const { pageIndex, isWholeBook, text } of pageDoubts(document, chapterPages)) {
     const index = isWholeBook ? 0 : startOf(blocks, pageIndex);
+    // Two pages of a row can begin in one long paragraph.
+    if (said.has(`${index}:${text}`)) continue;
+    said.add(`${index}:${text}`);
     const notice = { pageIndex, text: [text, ...textOf(pageIndex, false)].join(' ') };
     missing.delete(pageIndex);
     // The page starts with a mark of its own.
@@ -97,8 +101,10 @@ export function pageNotices(document: ReflowDocument) {
   return { startNotices, notices };
 }
 
-export function bookFacts(document: ReflowDocument, pageSizes: ReadonlyMap<number, SourcePageSize>): BookFacts {
-  const { startNotices, notices } = pageNotices(document);
+export function bookFacts(
+  document: ReflowDocument, pageSizes: ReadonlyMap<number, SourcePageSize>, chapterPages: readonly number[] = [],
+): BookFacts {
+  const { startNotices, notices } = pageNotices(document, chapterPages);
   const apart = new Set([...setApart(document.blocks), ...startNotices.keys()]);
   for (const index of notices.keys()) apart.add(index + 1);
   return { pageSizes, startNotices, notices, apart };

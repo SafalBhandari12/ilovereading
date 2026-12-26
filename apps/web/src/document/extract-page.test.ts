@@ -119,6 +119,15 @@ describe('graphics', () => {
     expect(graphics).toEqual([{ kind: 'vector', bbox: [0, 0, 1, 1] }]);
   });
 
+  test('marks for cutting the paper reach around the page and leave no picture on it', async () => {
+    const path = (points: number[], operation: number = OPS.stroke): [number, unknown[]] =>
+      [OPS.constructPath, [operation, [new Float32Array(points)], new Float32Array([80, 30, 520, 670])]];
+    const marks = path([0, 95, 30, 1, 95, 45, 0, 80, 40, 1, 92, 40, 0, 505, 655, 1, 505, 670, 0, 508, 660, 1, 520, 660]);
+    expect((await extract({ operators: [marks] })).graphics).toEqual([]);
+    const crossing = path([0, 95, 30, 1, 95, 45, 0, 80, 40, 1, 200, 400]);
+    expect((await extract({ operators: [crossing] })).graphics).toHaveLength(1);
+  });
+
   test('images follow the transform and stop at the clip', async () => {
     const { graphics, warnings } = await extract({ operators: [
       [OPS.save, []], [OPS.clip, []], rectangle(100, 350, 500, 650, OPS.endPath),
@@ -253,6 +262,27 @@ describe('marks in lines of text', () => {
       operators: [...shown.operators, [OPS.save, []], [OPS.clip, []], rectangle(100, 500, 500, 650, OPS.endPath), ...hidden.operators, [OPS.restore, []]],
     });
     expect([runs, unseen].map((own) => own?.map(({ text }) => text))).toEqual([['Over the mountains'], ['Figure 7']]);
+  });
+
+  test('text that a white box was painted over is noted but not read', async () => {
+    const [shown, hidden] = [line('Over the mountains'), line('Old number 7', 300)];
+    const white: [number, unknown[]][] = [[OPS.setFillRGBColor, ['#ffffff']],
+      [OPS.constructPath, [OPS.fill, [new Float32Array([0, 110, 290, 1, 300, 290, 1, 300, 315, 1, 110, 315, 4])], new Float32Array([110, 290, 300, 315])]]];
+    const items = [...shown.items, ...hidden.items];
+    const covered = await extract({ items, operators: [...shown.operators, ...hidden.operators, ...white] });
+    expect([covered.runs, covered.unseen].map((own) => own?.map(({ text }) => text))).toEqual([['Over the mountains'], ['Old number 7']]);
+    const below = await extract({ items, operators: [...shown.operators, ...white, [OPS.setFillRGBColor, ['#000000']], ...hidden.operators] });
+    expect(below.runs.map(({ text }) => text)).toEqual(['Over the mountains', 'Old number 7']);
+  });
+
+  test('a short line on the baseline between two letters is an underscore', async () => {
+    const { items, operators } = line('Load part x now');
+    const gap = rectangle(165.5, 599.6, 169.5, 600);
+    const { runs, graphics, warnings } = await extract({ items, operators: [...operators, gap] });
+    expect(runs.map(({ text }) => text).join('')).toBe('Load part_x now');
+    expect([graphics, warnings]).toEqual([[], []]);
+    const underlined = await extract({ items, operators: [...operators, rectangle(145, 599.6, 165, 600)] });
+    expect(underlined.runs.map(({ text }) => text).join('')).toBe('Load part x now');
   });
 
   test('letters of one width show a typewriter face without a name', async () => {

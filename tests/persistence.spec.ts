@@ -8,7 +8,7 @@ import type { SavedPage, StoredBook } from '../apps/web/src/storage/library-db';
 import type { Annotation, ReadingPosition } from '../apps/web/src/storage/reading';
 import {
   announcement, bookNamed, books, changeRecords, chooser, closeBook, fixture, hasInk, openStorage, original, originalStatus,
-  pageStatus, privateFiles, records, savedPages, showBook, stage,
+  pageStatus, privateFiles, records, savedPages, showBook, showWholeBook, stage,
 } from './reader-page';
 
 type LargePdf = { path: string; bytes: number };
@@ -214,7 +214,7 @@ test('a new version of the extraction reads the book again while the old text is
   // Scans keep their recognized text, which only depends on the version of the recognition.
   expect(recognitions).toEqual([]);
   expect((await savedPages(page)).map(({ page: { runs } }) => runs.length)).toEqual(pages.map(({ page: { runs } }) => runs.length));
-  expect(await bookIn(page)).toMatchObject({ text: { extraction: 1, nextPage: pages.length, savedPages: pages.length } });
+  expect(await bookIn(page)).toMatchObject({ text: { extraction: 2, nextPage: pages.length, savedPages: pages.length } });
 });
 
 test('interrupted preparation goes on without recognizing a finished page again', async ({ page }) => {
@@ -223,7 +223,7 @@ test('interrupted preparation goes on without recognizing a finished page again'
   await chooser(page).setInputFiles(fixture('scan-formats.pdf'));
   await expect.poll(async () => (await savedPages(page)).length, { intervals: [50] }).toBeGreaterThan(0);
   const [first] = await savedPages(page);
-  expect(first).toMatchObject({ pageIndex: 0, ocr: 1, failed: false });
+  expect(first).toMatchObject({ pageIndex: 0, ocr: 2, failed: false });
   await page.reload();
   const kept = (await savedPages(page)).length;
   expect(kept).toBeLessThan(4);
@@ -256,7 +256,7 @@ test('stops and continues preparing the text on request', async ({ page }) => {
   // Pages read before must not be read again.
   await changeRecords(page, 'pages', { failed: false, marker: true });
   await strip(page).getByRole('button', { name: 'Continue' }).click();
-  await showBook(page, 60_000);
+  await showWholeBook(page);
   const pages = await savedPages(page);
   expect(pages).toHaveLength(400);
   expect(pages.filter((saved) => 'marker' in saved)).toHaveLength(nextPage);
@@ -449,7 +449,7 @@ test.describe('two tabs', () => {
     await page.close();
     // A busy browser can take many seconds to let go of the lock of a closed tab.
     await expect(strip(other)).toContainText('Preparing the text. Page', { timeout: 45_000 });
-    await showBook(other, 60_000);
+    await showWholeBook(other);
     const pages = await records<SavedPage>(other, 'pages');
     expect(pages.map(({ pageIndex }) => pageIndex)).toEqual(Array.from({ length: 400 }, (_, index) => index));
   });
@@ -457,6 +457,7 @@ test.describe('two tabs', () => {
 
 test('a tab that waited offers the text that another tab improved', async ({ page, context }) => {
   await openPdf(page, manyPages.path, 60_000);
+  await showWholeBook(page);
   await closeBook(page);
   const [book] = await records<StoredBook>(page, 'books');
   await changeRecords(page, 'books', { text: { ...book!.text, extraction: 0, nextPage: 0 } });
