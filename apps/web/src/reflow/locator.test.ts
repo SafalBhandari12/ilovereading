@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { Locator, ReflowDocument } from '../document/model';
-import { createLocator, createPosition, resolveLocator, snapToGrapheme, sourceBoxes, sourcePageAt, wordRanges } from './locator';
+import type { Block, Locator, NormBox, ReflowDocument } from '../document/model';
+import { createLocator, createPosition, pageLocator, resolveLocator, resolvePosition, snapToGrapheme, sourceBoxes, sourcePageAt, wordRanges } from './locator';
 import { sampleDocument } from './test-support';
 
 const book = sampleDocument([
@@ -157,6 +157,101 @@ describe('reading position', () => {
     const renamed = { ...book, blocks: book.blocks.map((block) => (block.id === 'figure' ? { ...block, id: 'figure-b' } : block)) };
     expect(resolveLocator(renamed, picture)).toEqual({ status: 'moved', ranges: [{ blockId: 'figure-b', start: 0, end: 0 }] });
     expect(createPosition(book, 'missing', 0)).toBeNull();
+  });
+});
+
+type Line = { text: string; page: number; top: number; bbox?: NormBox };
+
+/** A text version made of whole lines, each at its own spot of an original page. */
+function version(revisionId: string, blocks: readonly { id: string; lines: readonly Line[] }[]): ReflowDocument {
+  return {
+    formatVersion: 1, revisionId, coverage: [],
+    blocks: blocks.map(({ id, lines }): Block => {
+      const sources: Block['sources'] = [];
+      let text = '';
+      for (const line of lines) {
+        const start = text.length;
+        text += line.text;
+        sources.push({ pageIndex: line.page, bbox: line.bbox ?? [0.1, line.top, 0.9, line.top + 0.02], start, end: text.length });
+      }
+      return { id, type: 'paragraph', text, origin: 'digital', confidence: null, sources };
+    }),
+  };
+}
+
+describe('a locator in a changed version of the text', () => {
+  const lines = {
+    first: { text: 'The lamp was lit again. ', page: 0, top: 0.1 },
+    second: { text: 'She counted the steps. ', page: 0, top: 0.5 },
+    third: { text: 'The lamp was lit again. ', page: 1, top: 0.1 },
+  } satisfies Record<string, Line>;
+  const before = version('engine-1', [
+    { id: 'b0', lines: [lines.first] }, { id: 'b1', lines: [lines.second] }, { id: 'b2', lines: [lines.third] },
+  ]);
+
+  it('finds the same words by their place when every id and the revision changed', () => {
+    const after = version('engine-2', [{ id: 'x7', lines: [lines.first, lines.second] }, { id: 'x9', lines: [lines.third] }]);
+    expect(resolveLocator(after, locate(before, 'b2', 'lamp was lit'))).toEqual({
+      status: 'moved', ranges: [{ blockId: 'x9', start: 4, end: 16 }],
+    });
+    expect(resolveLocator(after, locate(before, 'b0', 'lamp was lit'))).toEqual({
+      status: 'moved', ranges: [{ blockId: 'x7', start: 4, end: 16 }],
+    });
+  });
+
+  it('does not follow an old id to the same phrase on another page', () => {
+    // The ids are reused in another order, so the old hint now names the wrong occurrence.
+    const after = version('engine-2', [
+      { id: 'b2', lines: [lines.first] }, { id: 'b1', lines: [lines.second] }, { id: 'b0', lines: [lines.third] },
+    ]);
+    expect(resolveLocator(after, locate(before, 'b0', 'lamp was lit'))).toEqual({
+      status: 'moved', ranges: [{ blockId: 'b2', start: 4, end: 16 }],
+    });
+  });
+
+  it('stays unresolved when only another occurrence of the phrase is left', () => {
+    const after = version('engine-2', [{ id: 'b0', lines: [lines.second] }, { id: 'b1', lines: [lines.third] }]);
+    expect(resolveLocator(after, locate(before, 'b0', 'lamp was lit'))).toEqual({ status: 'unresolved' });
+    // The same page is not enough. The words have to be at the same spot.
+    const lower = version('engine-2', [{ id: 'b0', lines: [{ ...lines.first, top: 0.8 }] }]);
+    expect(resolveLocator(lower, locate(before, 'b0', 'lamp was lit'))).toEqual({ status: 'unresolved' });
+  });
+
+  it('finds words that are now joined or split differently', () => {
+    const split = version('engine-1', [{ id: 'a', lines: [{ text: 'A light-', page: 0, top: 0.1 }, { text: 'house and a \ufb01eld.', page: 0, top: 0.13 }] }]);
+    const joined = version('engine-2', [{ id: 'z', lines: [{ text: 'A light', page: 0, top: 0.1 }, { text: 'house and a  field.', page: 0, top: 0.13 }] }]);
+    const locator = locate(split, 'a', 'light-house and a \ufb01eld');
+    const resolution = resolveLocator(joined, locator);
+    expect(resolution).toEqual({ status: 'moved', ranges: [{ blockId: 'z', start: 2, end: 25 }] });
+  });
+
+  it('does not attach to a part of a longer word', () => {
+    const cat = version('engine-1', [{ id: 'a', lines: [{ text: 'cat', page: 0, top: 0.1, bbox: [0.1, 0.1, 0.15, 0.12] }] }]);
+    const category = version('engine-2', [{ id: 'a', lines: [{ text: 'category', page: 0, top: 0.1, bbox: [0.1, 0.1, 0.2, 0.12] }] }]);
+    expect(resolveLocator(category, locate(cat, 'a', 'cat'))).toEqual({ status: 'unresolved' });
+  });
+
+  it('leaves a phrase alone that fits twice at the same spot', () => {
+    const line = (text: string): Line => ({ text, page: 0, top: 0.1, bbox: [0.1, 0.1, 0.12, 0.12] });
+    const twice = version('engine-1', [{ id: 'a', lines: [line('no no')] }]);
+    const locator = createLocator(twice, [{ blockId: 'a', start: 0, end: 2 }])!;
+    const after = version('engine-2', [{ id: 'q', lines: [line('oh no no no')] }]);
+    expect(resolveLocator(after, locator)).toEqual({ status: 'unresolved' });
+  });
+
+  it('goes on reading at the nearest text of the page when the words are gone', () => {
+    const position = createPosition(before, 'b1', 0)!;
+    const after = version('engine-2', [
+      { id: 'n0', lines: [lines.first] }, { id: 'n1', lines: [{ text: 'She counted the stops.', page: 0, top: 0.51 }] }, { id: 'n2', lines: [lines.third] },
+    ]);
+    expect(resolveLocator(after, position)).toEqual({ status: 'unresolved' });
+    expect(resolvePosition(after, position)).toEqual({ range: { blockId: 'n1', start: 0, end: 0 }, isExact: false });
+    expect(resolvePosition(after, createPosition(before, 'b2', 0)!)).toMatchObject({ range: { blockId: 'n2', start: 0 }, isExact: true });
+  });
+
+  it('opens an original page at its first text, and knows no place on a page without any', () => {
+    expect(resolvePosition(before, pageLocator(1))).toEqual({ range: { blockId: 'b2', start: 0, end: 0 }, isExact: false });
+    expect(resolvePosition(before, pageLocator(7))).toBeNull();
   });
 });
 

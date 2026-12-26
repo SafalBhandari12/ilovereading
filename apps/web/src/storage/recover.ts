@@ -2,7 +2,7 @@ import { toStorageError } from './errors';
 import type { FileStore } from './file-store';
 import { finishImport } from './import-file';
 import { deleteBookRecord, deleteImport, getImport, readJournal } from './journal';
-import type { PendingImport, StoredBook } from './journal';
+import type { PendingImport, StoredBook } from './library-db';
 import { hasLocks, ifFree, importLock, looksAbandoned } from './locks';
 import { reachableStores, stores } from './stores';
 

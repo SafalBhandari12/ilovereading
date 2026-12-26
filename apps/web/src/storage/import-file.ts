@@ -2,7 +2,8 @@ import { createSHA256 } from 'hash-wasm';
 import { StorageError, toStorageError } from './errors';
 import type { FileStore, StagedFile } from './file-store';
 import { deleteImport, findBookByHash, publishImport, putImport } from './journal';
-import type { PendingImport, Publication, StoredBook, VerifiedImport } from './journal';
+import type { Publication } from './journal';
+import type { PendingImport, StoredBook, VerifiedImport } from './library-db';
 import { hasLocks, heartbeatMs, holding, importLock } from './locks';
 import { newId } from './logical-id';
 import { stores } from './stores';
@@ -14,7 +15,6 @@ export type ImportProgress = { phase: 'copying' | 'checking' | 'comparing'; byte
 export type ImportOutcome = {
   outcome: Publication['outcome'];
   book: StoredBook;
-  removedText: Publication['removedText'];
   copyMs: number;
   checkMs: number;
 };
@@ -147,8 +147,8 @@ export async function importFile(
 
       const verified: VerifiedImport = { ...entry, state: 'verified', sha256: sourceHash, updatedAt: Date.now() };
       await putImport(verified);
-      const { outcome, book, removedText } = await finishImport(verified, { signal, onProgress });
-      return { outcome, book, removedText, copyMs: copied - started, checkMs: checked - copied };
+      const { outcome, book } = await finishImport(verified, { signal, onProgress });
+      return { outcome, book, copyMs: copied - started, checkMs: checked - copied };
     } catch (error) {
       await staged?.close().catch(() => undefined);
       // Both steps are repeated by recovery if they fail here.

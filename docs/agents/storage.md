@@ -2,26 +2,63 @@
 
 **Assignment owner** `storage`. Lead integrates and publishes.
 
-**Scope** M1 storage spike for P21: staged import, recovery, range reads and large-file measurements. The decision is in [ADR 0008](../adr/0008-staged-local-storage.md).
+**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2). The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
 
-**Owned paths** `apps/web/src/storage/`, `tests/storage.spec.ts`, `scripts/large-pdf.mjs`, `scripts/large-pdf-measure.mjs`, this file and ADR 0008. The offline setup (`apps/web/src/offline-setup.tsx`, `apps/web/build/`, `tests/offline-lab.spec.ts`) is described in [ADR 0004](../adr/0004-offline-lab-cache.md).
+**Owned paths** `apps/web/src/storage/`, `tests/storage.spec.ts`, `tests/persistence.spec.ts`, `scripts/large-pdf.mjs`, `scripts/large-pdf-measure.mjs`, this file and ADR 0008. The offline setup (`apps/web/src/offline-setup.tsx`, `apps/web/build/`, `tests/offline-lab.spec.ts`) is described in [ADR 0004](../adr/0004-offline-lab-cache.md).
 
 ## Interfaces
 
-- `openStoredPdf(id, { onReadError?, onBytesRead? })` in `open-stored-pdf.ts` returns `Promise<StoredPdf>`, an object with `promise` (the document) and `close()`. It is asynchronous because PDF.js needs the file size before it starts, and the size lives in storage. Each opened file has its own PDF.js worker, and `close()` terminates that worker after one second if PDF.js has not finished cleaning up. PDF.js cannot interrupt a worker that is searching a damaged file. A unit test compares its security options with `openPdf`. The worker handling is in `owned-pdf.ts`, which the reader and the inspector use too.
-- `onReadError` fires when the file stops being readable while open. Close it then. PDF.js would leave later requests for the same bytes waiting.
-- `FileStore` in `file-store.ts` is the port: `stage`, `commit`, `read`, `stat`, `remove`, `list`. `stores.ts` maps each kind to its adapter.
-- `journal.ts` owns the `reader-library` database: `imports` (staged, verified), `books` (committed) and `pages` (one text result per page). `checkpointPage(bookId, fileId, pageIndex, page)` saves a page and moves the resume point in one transaction. It refuses with `replaced` when a repair has changed the file. `damagedPages` counts pages whose text may be incomplete. `problem` on a book remembers why PDF.js could not open it, so its row explains it after a reload too.
-- `importPdf` and `checkStoredBook` in `storage-jobs.ts` run in a worker. `processBook` in `process-pages.ts` extracts text with `extractText` from `pdf-source.ts` and asks `DamageCheck` from `document/page-damage.ts` about each page.
-- Counting pages is separate from the import. `startCounting` and `stopCounting` in `activity.ts` run it per book, so other imports go on meanwhile. It can be stopped at any time and gives up after 30 seconds.
-- Adding a PDF that is already stored reads the stored copy back in full. An intact copy stays and the new one is dropped. A damaged or missing one is replaced by the new copy, and the panel says "Repaired the stored copy of …". Text extracted from the old copy is deleted.
-- `recoverStorage` in `recover.ts` settles interrupted work. The panel calls it when it opens. An app that opens elsewhere must call it too.
-- Failures are `StorageError` with a `code`, for example `quota`, `missing`, `damaged`, `busy`, `slow` or `password`. The sentence people read comes from `explain(code, name)` in `errors.ts`.
+The UI never touches IndexedDB or private files. It uses these functions.
+
+| File | Use |
+| --- | --- |
+| `library-db.ts` | Record types, the `reader-library` schema (version 2) and its upgrade from version 1. |
+| `idb.ts` | One lazy connection per tab or worker. Fails as `blocked` while an older tab keeps the database open, and as `newer` for a later schema. |
+| `journal.ts` | Books and imports. `deleteBookRecord` removes a book from every store in one transaction. |
+| `book-pages.ts` | Extracted pages and the resume point. `textVersions` is here. |
+| `read-pages.ts` | `readPages`, the only code that turns a PDF into text. It hands over each page before the next starts. |
+| `prepare-book.ts` | `prepareBook(bookId, options)`. Runs `readPages` for a stored book under a lock, from the first page that is missing or out of date. |
+| `reading.ts` | Highlights and the reading position of a book. |
+| `open-stored-pdf.ts` | `openStoredPdf(id, { password?, onReadError? })` resolves to `{ fileId, promise, close, isHeavy }`. |
+| `file-store.ts`, `stores.ts` | The port for immutable files and its two adapters. |
+| `storage-jobs.ts` | `importPdf` and `checkStoredBook`, both in a worker. |
+| `recover.ts` | `recoverStorage` settles interrupted work, `listLibrary` lists books with the state of their files, `deleteBook` deletes one. |
+| `changes.ts` | Tells other tabs that the library or the highlights of a book changed. |
+| `persistence.ts` | Asks the browser to keep the files, once after the first added book of a visit. |
+| `stored-books.tsx`, `copy-status.tsx`, `storage-use.tsx` | The list of books in the Reader, the state of a copy, and the space in use. |
+
+- **Raise `textVersions`** when `document/extract-page.ts` or the recognition finds something else in the same file. Changes to `reconstruct.ts` need nothing, because the book is rebuilt at each opening. A new `extraction` version does not read pages with recognized text again. The reasons are in ADR 0010.
+- `onReadError` fires when the file stops being readable while open. PDF.js would leave later requests for the same bytes waiting.
+- `isHeavy()` is true after 64 MiB have been read. PDF.js keeps what it reads, so both the preparation and the reader then open the file again.
+- Each opened file has its own PDF.js worker, and `close()` terminates that worker after one second if PDF.js has not finished cleaning up. A unit test compares its security options with `openPdf`.
+- `problem` on a book remembers that it needs a password or could not be opened. `pageCount` is null until the book was opened once.
+- Adding a PDF that is already stored reads the stored copy back in full. An intact copy stays and is opened. A damaged or missing one is replaced and its text is read again. The place and the highlights stay.
+- `useStorageStart` opens the library and calls `recoverStorage`. An app that opens elsewhere must do the same.
+- Failures are `StorageError` with a `code`. The sentence people read comes from `explain(code, name)` in `errors.ts`.
 - `displayName` in `apps/web/src/file-name.ts` makes a file name safe to show. The stored name is not changed.
 
 ## Measurements
 
-These figures are from before page counting got its own worker and duplicates were read back. They were not measured again. Adding a duplicate now also takes the time of one "Read back and verify".
+### M2, 2026-12-26
+
+One run per file with `scripts/large-pdf-measure.mjs`. Windows 10 Pro 19045, Intel Core i7-8665U, 16 GB RAM, Playwright headless Chromium 161.0.8219.4. Other builders were using the machine, and load can double these times.
+
+| | 1,000 pages, 2.9 MB | 250 MB, 50 pages | 252 MB, 1,000 pages |
+| --- | --- | --- | --- |
+| Whole import, s | 0.5 | 9.3 | 5.5 |
+| Page jump in the original while text is prepared, median of 20, ms | 247 | 336 | 324 |
+| Slowest of these jumps, ms | 399 | 599 | 995 |
+| Import to finished text, s | 38 | 35 | 93 |
+| Reload to the open book, s | 6.1 | 2.1 | 9.9 |
+| Longest main thread task at that reload, ms | 106 | none over 50 | 146 |
+| Peak renderer memory, resident / private, MiB | 439 / 368 | 695 / 1,061 | 546 / 880 |
+
+- Before the book was built in a worker, the reload of the 1,000-page file blocked the tab for 4.7 s.
+- Private memory is high because the reader and the preparation each have the PDF open, and PDF.js reserves a buffer as large as the file for each. The untouched part is not resident. This may be too much for a phone.
+
+### M1, 2026-12-24
+
+These figures are from the M1 panel. Import and range reads have not changed since. "Extract all text" was plain text without recognition and cannot be compared with M2.
 
 2026-12-24, Windows 10 Pro 19045, Intel Core i7-8665U, 16 GB RAM, Playwright headless Chromium 161.0.8219.4, new persistent profile per file. Median of three runs with the range in brackets. Other builders were using the machine, at about 23% CPU before each run.
 
@@ -79,25 +116,23 @@ Playwright's WebKit is not Safari, so this says little about Apple devices. In t
 ## Not proven
 
 - Safari, iOS, Android, low-memory devices and headed browsers. No phone was tested.
-- A tab that is still shutting down holds its lock for up to a few seconds on a busy machine. The Storage panel then leaves its partial copy alone, and removes it the next time it opens.
+- A tab that is still shutting down holds its lock for up to a few seconds on a busy machine. The Reader then leaves its partial copy alone, and removes it the next time it opens.
 - Browsers without Web Locks. The two-minute rule has a unit test only.
-- Power loss, a killed browser process, and eviction by the browser. The kill test closes the tab.
+- Power loss, a killed browser process, and eviction by the browser. The tests close or reload the tab.
 - A real full disk. The quota tests lower Chromium's quota.
 - Other PDFs. The large files are synthetic, with uncompressed random images. Compressed scans will cost more to decode.
-- Password entry. A protected PDF is stored and reported as not openable yet.
-- The time limit for counting pages is a fixed 30 seconds. PDF.js needed about 2 seconds for 8 MB of noise and 21 seconds for 30 MB on this machine. A healthy large file on a very slow device could reach the limit. It stays stored and can be opened or counted again.
 - An exact duplicate is recognized only after a full copy, so it needs free space for that copy.
 
 ## Verification and resume point
 
-Results on 2026-12-24:
+Results on 2026-12-26:
 
 ```sh
-pnpm exec vitest run apps/web/src/storage                                   # 20 passed
-pnpm exec eslint apps/web/src/storage tests/storage.spec.ts scripts         # clean
+pnpm exec vitest run                                                        # 679 passed
 pnpm typecheck                                                              # clean
-READER_OUT_DIR=dist-storage pnpm build                                      # built
-READER_OUT_DIR=dist-storage E2E_PORT=4177 pnpm test:e2e tests/storage.spec.ts  # 38 passed
+READER_OUT_DIR=dist-m2 pnpm build                                           # built
+READER_OUT_DIR=dist-m2 E2E_PORT=4191 pnpm test:e2e tests/storage.spec.ts      # 30 passed
+READER_OUT_DIR=dist-m2 E2E_PORT=4191 pnpm test:e2e tests/persistence.spec.ts  # 28 passed
 ```
 
 Vite 8 allows one preview server per project, so two builders cannot run `test:e2e` at the same moment even on different ports. The second one stops with "Found another Vite preview process". Retry when the other run ends.
@@ -108,4 +143,4 @@ To repeat the measurements, serve a production build and pass its address. The s
 node scripts/large-pdf-measure.mjs http://127.0.0.1:4177 chromium
 ```
 
-Next steps for M2, in order: find the WebKit crash on a real Mac, give the reader a reopen limit like the one in `process-pages.ts`, then measure on a mid-range phone.
+Next, find the WebKit crash on a real Mac and measure on a mid-range phone.

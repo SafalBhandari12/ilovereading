@@ -1,14 +1,13 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { pageStatus, showBook, stage } from './reader-page';
 
 /** What a careful host would send. The picture decoders of PDF.js are WebAssembly. */
 const policy = [
   "default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "worker-src 'self' blob:", "connect-src 'self' blob:",
   "style-src 'self' 'unsafe-inline'", "img-src 'self' blob: data:", "font-src 'self' blob: data:", "object-src 'none'", "base-uri 'self'",
 ].join('; ');
-
-const stage = (page: Page) => page.getByRole('group', { name: 'Book text' });
 
 /** Opens a fixture in the reader under that policy and shows the whole book in one scroll. */
 async function read(page: Page, name: string) {
@@ -29,7 +28,8 @@ async function read(page: Page, name: string) {
   });
   await page.goto('/app#reader');
   await page.getByLabel('Open a PDF').setInputFiles(fileURLToPath(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url)));
-  await expect(page.locator('.reflow-progress').getByRole('status')).toContainText(/Pages? 1/, { timeout: 90_000 });
+  await showBook(page, 90_000);
+  await expect(pageStatus(page)).toContainText(/Pages? 1/);
   await page.getByRole('button', { name: 'Text', exact: true }).click();
   const panel = page.getByRole('region', { name: 'Text and layout' });
   await panel.getByRole('radio', { name: 'Scroll', exact: true }).check({ force: true });

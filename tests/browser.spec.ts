@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { original, originalStatus, pageStatus } from './reader-page';
 
 test('production build runs browser capabilities on a narrow viewport', async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 780 });
@@ -12,7 +13,6 @@ test('production build runs browser capabilities on a narrow viewport', async ({
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
 });
 
-const pageStatus = (page: Page) => page.locator('.reflow-progress').getByRole('status');
 const visit = (page: Page, name: string) => page.getByRole('link', { name, exact: true }).click();
 
 async function lookUp(page: Page, word: string) {
@@ -49,8 +49,8 @@ test('an open book keeps its place while another view is used', async ({ page })
     return [...focusable].filter((element) => { element.focus(); return document.activeElement === element; }).length;
   });
   expect(visited).toBe(0);
-  await visit(page, 'Storage');
-  await expect(page.getByLabel('Add a PDF')).toBeEnabled();
+  await visit(page, 'Device');
+  await expect(page.getByRole('button', { name: 'Check this browser' })).toBeVisible();
 
   await visit(page, 'Reader');
   await expect(pageStatus(page)).toHaveText(place);
@@ -104,16 +104,20 @@ test('a book that finishes opening in the background does not take the focus', a
   await expect(page.locator('.reflow-page:not([inert])').first()).toContainText('The Lamplighter’s Ledger');
 });
 
-test('a dialog in the reader does not stay open over other views', async ({ page }) => {
+test('the original pages stay where they are while another view is used', async ({ page }) => {
   await page.goto('/app#reader');
   await page.getByRole('button', { name: 'Sample novel' }).click();
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
   await page.getByRole('button', { name: 'Original' }).click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+  await original(page).getByRole('button', { name: 'Next' }).click();
+  await expect(originalStatus(page)).toContainText('Original page 2 of');
   await page.evaluate(() => { window.location.hash = 'dictionary'; });
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(original(page)).toBeHidden();
   await page.getByLabel('Word', { exact: true }).click();
+  await page.keyboard.press('ArrowRight');
   await expect(page.getByLabel('Word', { exact: true })).toBeFocused();
+  await visit(page, 'Reader');
+  await expect(originalStatus(page)).toContainText('Original page 2 of');
 });
 
 test('a book read by scrolling keeps its place too', async ({ page }) => {

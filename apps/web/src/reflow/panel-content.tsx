@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ActionButton } from '../action-button';
 import type { CoverageNote } from './coverage-notes';
-import type { PlacedHighlight } from './session';
+import type { PlacedHighlight } from './highlights';
 
-export function HighlightList({ highlights, onGoTo, onRemove }: {
+export function HighlightList({ highlights, isStored, onGoTo, onRemove }: {
   highlights: readonly PlacedHighlight[];
+  isStored: boolean;
   onGoTo: (highlight: PlacedHighlight) => void;
   onRemove: (id: string) => void;
 }) {
@@ -22,17 +23,19 @@ export function HighlightList({ highlights, onGoTo, onRemove }: {
 
   return (
     <>
-      <p className="reflow-hint">Kept only until you close or reload this tab.</p>
+      <p className="reflow-hint">{isStored ? 'Saved on this device.' : 'Kept only until you close or reload this tab.'}</p>
       {highlights.length === 0 && <p>Select text on the page, then choose Highlight.</p>}
       <ul ref={list} className="reflow-highlights">
         {highlights.map((highlight, index) => (
           <li key={highlight.id}>
             <blockquote>{highlight.text}</blockquote>
             {!highlight.ranges && (
-              <p className="reflow-hint">The text for this highlight was not found, so it is not shown on the page.</p>
+              <p className="reflow-hint">These words were not found in this version of the text, so they are marked only on the original page.</p>
             )}
             <div className="reflow-buttons">
-              <ActionButton disabled={!highlight.ranges} onClick={() => onGoTo(highlight)}>Go to</ActionButton>
+              <ActionButton disabled={!highlight.ranges && highlight.pageIndex === null} onClick={() => onGoTo(highlight)}>
+                {highlight.ranges || highlight.pageIndex === null ? 'Go to' : `View original page ${highlight.pageIndex + 1}`}
+              </ActionButton>
               <button
                 type="button" className="reflow-remove"
                 onClick={() => { removedAt.current = index; onRemove(highlight.id); }}

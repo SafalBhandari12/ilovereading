@@ -31,6 +31,24 @@ export async function ifFree(name: string, run: () => Promise<void>): Promise<bo
   });
 }
 
+/** How long a lock may be busy before anybody is told. This tab's own last run needs a moment to end. */
+const quietWaitMs = 1000;
+
+/** Waits its turn. The browser hands the lock over as soon as the other tab finishes or is closed. */
+export async function whenFree(name: string, signal: AbortSignal, onWaiting: () => void, run: () => Promise<void>): Promise<void> {
+  const locks = lockManager();
+  if (!locks) return run();
+  const timer = globalThis.setTimeout(onWaiting, quietWaitMs);
+  try {
+    await locks.request(name, { signal }, () => {
+      globalThis.clearTimeout(timer);
+      return run();
+    });
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
 /** Without Web Locks, a journal entry counts as live while its owner keeps updating it. */
 export function looksAbandoned(updatedAt: number, now: number) {
   return now - updatedAt > abandonedAfterMs;

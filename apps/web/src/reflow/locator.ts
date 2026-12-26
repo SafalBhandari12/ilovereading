@@ -238,9 +238,80 @@ function sameRegion(block: Block, locator: Locator) {
     && box.bbox.every((value, side) => Math.abs(value - savedBox[side]!) < 0.005);
 }
 
+/** The document text without white space and hyphens, which an improved extraction may join or split differently. */
+type Letters = { text: string; offsets: number[] };
+
+const letterIndexes = new WeakMap<TextIndex, Letters>();
+const ignored = /[\s\u00ad\u2010\u2011-]/;
+
+function lettersOf(text: string): Letters {
+  const offsets: number[] = [];
+  let letters = '';
+  for (let at = 0; at < text.length; at += 1) {
+    const unit = text[at]!;
+    if (ignored.test(unit)) continue;
+    // Ligatures such as "ﬁ" become their letters. Half of a surrogate pair stays as it is.
+    const plain = unit >= '\ufb00' && unit <= '\ufb06' ? unit.normalize('NFKC') : unit;
+    letters += plain;
+    for (let count = 0; count < plain.length; count += 1) offsets.push(at);
+  }
+  return { text: letters, offsets };
+}
+
+function letterIndex(index: TextIndex) {
+  const letters = letterIndexes.get(index) ?? lettersOf(index.text);
+  letterIndexes.set(index, letters);
+  return letters;
+}
+
+const wordCharacter = /[\p{L}\p{N}]/u;
+const isInWord = (before: string, after: string) => wordCharacter.test(before.slice(-1)) && wordCharacter.test(after.slice(0, 1));
+
+type Match = { start: number; end: number };
+
+/** Every place with the same letters that also begins and ends at a word where the quote does. */
+function findQuote(index: TextIndex, { exact, prefix, suffix }: Locator['quote']): Match[] {
+  const { text, offsets } = letterIndex(index);
+  const wanted = lettersOf(exact).text;
+  if (!wanted) return [];
+  const cutsStart = isInWord(prefix, exact);
+  const cutsEnd = isInWord(exact, suffix);
+  const matches: Match[] = [];
+  for (let at = text.indexOf(wanted); at !== -1; at = text.indexOf(wanted, at + 1)) {
+    const start = offsets[at]!;
+    const end = offsets[at + wanted.length - 1]! + 1;
+    const around = { before: index.text.slice(0, start).slice(-1), after: index.text.slice(end, end + 1) };
+    if (isInWord(around.before, index.text.slice(start, start + 1)) === cutsStart
+      && isInWord(index.text.slice(end - 1, end), around.after) === cutsEnd) matches.push({ start, end });
+  }
+  return matches;
+}
+
+/** Boxes inside a line are estimates, within a letter or two. */
+const nearby = 0.03;
+
+function isNear(a: NormBox | undefined, b: NormBox | undefined) {
+  if (!a || !b) return false;
+  const gap = Math.max(a[0], b[0]) - Math.min(a[2], b[2]);
+  const overlap = Math.min(a[3], b[3]) - Math.max(a[1], b[1]);
+  return gap <= nearby && overlap >= Math.min(a[3] - a[1], b[3] - b[1]) / 2;
+}
+
+type Source = Locator['source'];
+
+/** Whether two places begin and end at the same spots of the same original pages. */
+function samePlace(a: Source, b: Source) {
+  const [firstA, firstB, lastA, lastB] = [a[0], b[0], a.at(-1), b.at(-1)];
+  return firstA !== undefined && firstB !== undefined && lastA !== undefined && lastB !== undefined
+    && firstA.pageIndex === firstB.pageIndex && lastA.pageIndex === lastB.pageIndex
+    && isNear(firstA.boxes[0], firstB.boxes[0]) && isNear(lastA.boxes.at(-1), lastB.boxes.at(-1));
+}
+
 /**
- * Finds a locator in a document, or reports that it cannot be placed. A quote is accepted
- * only with matching text on both sides, so a repeated phrase never gets another's highlight.
+ * Finds a locator in a document, or reports that it cannot be placed. The original page, the
+ * boxes on it and the quoted words decide. Block ids and offsets are only tried first, because
+ * another version of the text numbers its blocks differently. Where several places fit, the words
+ * around them have to tell them apart, so a repeated phrase never gets another's highlight.
  */
 export function resolveLocator(document: ReflowDocument, locator: Locator): Resolution {
   const index = textIndex(document);
@@ -257,24 +328,55 @@ export function resolveLocator(document: ReflowDocument, locator: Locator): Reso
       : { status: 'unresolved' };
   }
 
+  const { source } = locator;
+  const isAt = (ranges: readonly TextRange[]) => source.length === 0 || samePlace(sourceBoxes(document, ranges), source);
   const span = globalSpan(index, locator.ranges);
   if (span && index.text.slice(span.start, span.end) === exact
     && quoteText(document, locator.ranges) === exact
-    && matchesContext(index.text, span.start, span.end, locator.quote, contextLength)) {
+    && matchesContext(index.text, span.start, span.end, locator.quote, contextLength)
+    && isAt(locator.ranges)) {
     return { status: 'verified', ranges: locator.ranges };
   }
 
-  const occurrences: number[] = [];
-  for (let at = index.text.indexOf(exact); at !== -1; at = index.text.indexOf(exact, at + 1)) occurrences.push(at);
+  const matches = findQuote(index, locator.quote)
+    .map((match) => ({ ...match, ranges: rangesFromSpan(index, match.start, match.end) }))
+    // The file does not change, so the same words at another place are other words.
+    .filter(({ ranges }) => isAt(ranges));
+  if (matches.length === 1 && source.length > 0) return { status: 'moved', ranges: matches[0]!.ranges };
   for (const length of [contextLength, nearContextLength]) {
-    const matches = occurrences.filter((at) => matchesContext(index.text, at, at + exact.length, locator.quote, length));
-    if (matches.length === 1) {
-      const start = matches[0]!;
-      return { status: 'moved', ranges: rangesFromSpan(index, start, start + exact.length) };
-    }
-    if (matches.length > 1) return { status: 'unresolved' };
+    const [match, ...others] = matches.filter(({ start, end }) => matchesContext(index.text, start, end, locator.quote, length));
+    if (match) return others.length === 0 ? { status: 'moved', ranges: match.ranges } : { status: 'unresolved' };
   }
   return { status: 'unresolved' };
+}
+
+/** A place on an original page, without any text. */
+export function pageLocator(pageIndex: number): Locator {
+  return { revisionId: '', ranges: [], quote: { exact: '', prefix: '', suffix: '' }, source: [{ pageIndex, boxes: [] }] };
+}
+
+/**
+ * Finds a reading position. When its words are gone, the nearest text on the same original page
+ * is close enough to go on reading, which would be wrong for a highlight.
+ */
+export function resolvePosition(document: ReflowDocument, locator: Locator): { range: TextRange; isExact: boolean } | null {
+  const resolution = resolveLocator(document, locator);
+  const exact = resolution.status === 'unresolved' ? undefined : resolution.ranges[0];
+  if (exact) return { range: exact, isExact: true };
+  const saved = locator.source[0];
+  if (!saved) return null;
+  const top = saved.boxes[0]?.[1] ?? 0;
+  let nearest: { range: TextRange; distance: number } | undefined;
+  for (const { id, sources } of document.blocks) {
+    for (const { pageIndex, bbox, start } of sources) {
+      const distance = Math.abs(bbox[1] - top);
+      if (pageIndex !== saved.pageIndex || (nearest && distance >= nearest.distance)) continue;
+      nearest = { range: { blockId: id, start, end: start }, distance };
+      // Without a box the first text of the page in reading order is meant.
+      if (saved.boxes.length === 0) return { range: nearest.range, isExact: false };
+    }
+  }
+  return nearest ? { range: nearest.range, isExact: false } : null;
 }
 
 /** Zero-based source page for a text offset, or null when the block carries no spans. */

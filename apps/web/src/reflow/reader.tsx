@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ClipboardEvent, CSSProperties, KeyboardEvent } from 'react';
 import type { Locator, TextRange } from '../document/model';
 import { ActionButton } from '../action-button';
 import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
 import { rangesFromDom } from './dom-selection';
-import { createPosition, normalizeRanges, quoteText, resolveLocator, sourceBoxes, sourcePageAt, sourcePagesOf } from './locator';
+import { createPosition, normalizeRanges, quoteText, resolvePosition, sourcePageAt, sourcePagesOf } from './locator';
 import type { OpenBook } from './open-book';
 import { FactsContext, SourceContext } from './book-context';
 import type { PageSource } from './book-context';
@@ -19,36 +19,45 @@ import { useBookLayout, useForcedColors, useMessage, usePrefersReducedMotion, us
 import { ScrollView } from './scroll-view';
 import type { Place, ScrollHandle } from './scroll-view';
 import { SelectionMenu } from './selection-menu';
-import { placeHighlights, readSession, writeSession } from './session';
-import type { BookSession, PlacedHighlight } from './session';
+import { placeHighlights } from './highlights';
+import type { Highlight, PlacedHighlight } from './highlights';
 import { canShowTwoPages, typography } from './settings';
 import type { ReaderSettings } from './settings';
-import { SourceView } from './source-view';
 import { useSelection } from './use-selection';
 
 type PanelName = 'text' | 'highlights' | 'about';
 
 const sameRanges = (a: readonly TextRange[], b: readonly TextRange[]) => JSON.stringify(a) === JSON.stringify(b);
 
-let highlightCount = 0;
-
-export function Reader({ book, title, settings, onSettings }: {
+export const Reader = memo(function Reader({
+  book, title, isActive, isStored, settings, onSettings, jumps: outerJumps, position, onPosition, highlights, onHighlight, onRemove, onOriginal,
+}: {
   book: OpenBook;
   title: string;
+  /** False while the original pages are shown instead. */
+  isActive: boolean;
+  isStored: boolean;
   settings: ReaderSettings;
   onSettings: (settings: ReaderSettings) => void;
+  /** Changes when `position` was set from outside, so that the text has to move there. */
+  jumps: number;
+  position: Locator | null;
+  onPosition: (position: Locator) => void;
+  highlights: readonly Highlight[];
+  /** Both resolve to null once it is stored, or to what went wrong. */
+  onHighlight: (locator: Locator) => Promise<string | null>;
+  onRemove: (id: string) => Promise<string | null>;
+  onOriginal: (pageIndex: number, isLarge: boolean) => void;
 }) {
   const { document: text, pdf, facts } = book;
-  const { blocks, revisionId } = text;
+  const { blocks } = text;
   const stage = useRef<HTMLDivElement>(null);
   const measureHost = useRef<HTMLDivElement>(null);
   const turns = useRef<TurnHandle>(null);
   const scrolling = useRef<ScrollHandle>(null);
   const panelButtons = useRef<Partial<Record<PanelName, HTMLButtonElement | null>>>({});
 
-  const [session, setSession] = useState<BookSession>(() => readSession(revisionId));
   const [panel, setPanel] = useState<PanelName | null>(null);
-  const [original, setOriginal] = useState<{ pageIndex: number; isLarge: boolean } | null>(null);
   const [message, setMessage] = useMessage();
   const [scrollShare, setScrollShare] = useState<number | null>(null);
   const [jumps, setJumps] = useState(0);
@@ -59,9 +68,7 @@ export function Reader({ book, title, settings, onSettings }: {
   const hasForcedColors = useForcedColors();
   const { menu, menuElement, isKeyboardMode, clear, onKey, openHighlight } = useSelection(text, stage);
 
-  useEffect(() => writeSession(revisionId, session), [revisionId, session]);
-
-  const placed = useMemo(() => placeHighlights(text, session.highlights), [text, session.highlights]);
+  const placed = useMemo(() => placeHighlights(text, highlights), [text, highlights]);
   const highlightsByBlock = useMemo(() => {
     const map = new Map<string, BlockHighlight[]>();
     for (const { id, ranges } of placed) {
@@ -71,22 +78,26 @@ export function Reader({ book, title, settings, onSettings }: {
     }
     return map;
   }, [placed]);
-  const sourceHighlights = useMemo(() => placed.flatMap(({ id, ranges }) => (
-    sourceBoxes(text, ranges ?? []).flatMap(({ pageIndex, boxes }) => boxes.map((box) => ({ id, pageIndex, box })))
-  )), [placed, text]);
   const notes = useMemo(() => coverageNotes(text), [text]);
   const warningCount = notes.filter(({ kind }) => kind === 'warning').length;
   const source = useMemo<PageSource>(
-    () => ({ pdf, viewOriginal: (pageIndex, isLarge) => setOriginal({ pageIndex, isLarge }) }), [pdf],
+    () => ({ pdf, viewOriginal: onOriginal }), [pdf, onOriginal],
   );
   const indexById = useMemo(() => new Map(blocks.map(({ id }, index) => [id, index])), [blocks]);
 
+  const found = useMemo(() => position && resolvePosition(text, position), [position, text]);
   const place = useMemo<Place>(() => {
-    const resolution = session.position && resolveLocator(text, session.position);
-    const range = resolution && resolution.status !== 'unresolved' ? resolution.ranges[0] : undefined;
-    const blockIndex = range && indexById.get(range.blockId);
-    return range && blockIndex !== undefined ? { blockIndex, offset: range.start } : { blockIndex: 0, offset: 0 };
-  }, [session.position, text, indexById]);
+    const blockIndex = found ? indexById.get(found.range.blockId) : undefined;
+    return found && blockIndex !== undefined ? { blockIndex, offset: found.range.start } : { blockIndex: 0, offset: 0 };
+  }, [found, indexById]);
+
+  // A quoted place that is gone is worth a word. One that only names a page was never exact.
+  const isLost = useRef(position !== null && position.quote.exact !== '' && !found?.isExact);
+  useEffect(() => {
+    if (!isLost.current) return;
+    isLost.current = false;
+    setMessage({ text: 'Your exact place was not found in this version of the text. This is the nearest one.', kind: 'problem' });
+  }, [setMessage]);
 
   const isScroll = layout?.geometry.mode === 'scroll';
   const pagesPerSpread = layout?.geometry.pagesPerSpread ?? 1;
@@ -99,9 +110,9 @@ export function Reader({ book, title, settings, onSettings }: {
 
   const moveTo = useCallback((next: Place) => {
     const block = blocks[next.blockIndex];
-    const position = block && createPosition(text, block.id, next.offset);
-    if (position) setSession((previous) => ({ ...previous, position }));
-  }, [blocks, text]);
+    const moved = block && createPosition(text, block.id, next.offset);
+    if (moved) onPosition(moved);
+  }, [blocks, text, onPosition]);
 
   const land = useCallback((nextSpread: number) => {
     const first = layout?.pages[nextSpread * pagesPerSpread]?.fragments
@@ -134,15 +145,6 @@ export function Reader({ book, title, settings, onSettings }: {
     lastFocused.current = null;
     focusStage();
   });
-
-  // An open dialog would block the rest of the app after the reader is hidden.
-  useEffect(() => { if (!isShown) setOriginal(null); }, [isShown]);
-
-  function closeSource() {
-    setOriginal(null);
-    // Safari does not focus a clicked button, so the dialog has nothing to give focus back to.
-    window.setTimeout(() => { if (document.activeElement === document.body) focusStage(); }, 0);
-  }
 
   function go(direction: 1 | -1) {
     if (menu) clear();
@@ -184,7 +186,7 @@ export function Reader({ book, title, settings, onSettings }: {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || original) return;
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement;
     const isOnStage = target === stage.current;
     if (event.key === 'Escape') {
@@ -202,24 +204,27 @@ export function Reader({ book, title, settings, onSettings }: {
     if (onMoveKey(event.key, isOnStage)) event.preventDefault();
   }
 
-  function addHighlight(locator: Locator) {
+  const isSaving = useRef(false);
+
+  async function addHighlight(locator: Locator) {
+    if (isSaving.current) return;
     if (placed.some(({ ranges }) => ranges && sameRanges(ranges, locator.ranges))) {
       setMessage({ text: 'This text is already highlighted.', kind: 'brief' });
     } else {
-      highlightCount += 1;
-      const id = `highlight-${highlightCount}`;
-      setSession((previous) => ({ ...previous, highlights: [...previous.highlights, { id, locator }] }));
+      isSaving.current = true;
+      const problem = await onHighlight(locator);
+      isSaving.current = false;
+      // The selection stays, so that the reader can try again.
+      if (problem) return setMessage({ text: problem, kind: 'problem' });
       setMessage({ text: 'Highlighted.', kind: 'quiet' });
     }
     clear();
     focusStage();
   }
 
-  function removeHighlight(id: string) {
-    setSession((previous) => ({
-      ...previous, highlights: previous.highlights.filter((highlight) => highlight.id !== id),
-    }));
-    setMessage({ text: 'Highlight removed.', kind: 'quiet' });
+  async function removeHighlight(id: string) {
+    const problem = await onRemove(id);
+    setMessage(problem ? { text: problem, kind: 'problem' } : { text: 'Highlight removed.', kind: 'quiet' });
   }
 
   async function copy(ranges: readonly TextRange[]) {
@@ -243,8 +248,9 @@ export function Reader({ book, title, settings, onSettings }: {
     event.preventDefault();
   }
 
-  function goToHighlight({ ranges }: PlacedHighlight) {
+  function goToHighlight({ ranges, pageIndex }: PlacedHighlight) {
     const first = ranges?.[0];
+    if (!ranges && pageIndex !== null) onOriginal(pageIndex, false);
     const blockIndex = first && indexById.get(first.blockId);
     if (!first || blockIndex === undefined) return;
     moveTo({ blockIndex, offset: first.start });
@@ -287,7 +293,7 @@ export function Reader({ book, title, settings, onSettings }: {
           {panelButton('text', 'Text')}
           {panelButton('highlights', placed.length > 0 ? `Highlights (${placed.length})` : 'Highlights')}
           {panelButton('about', warningCount > 0 ? `Check text (${warningCount})` : 'About')}
-          <button type="button" aria-label="View original page" onClick={() => setOriginal({ pageIndex: pdfPage ?? 0, isLarge: false })}>Original</button>
+          <button type="button" aria-label="View original page" onClick={() => onOriginal(pdfPage ?? 0, false)}>Original</button>
         </div>
       </header>
 
@@ -301,7 +307,7 @@ export function Reader({ book, title, settings, onSettings }: {
       )}
       {panel === 'highlights' && (
         <Panel title="Highlights" onClose={closePanel}>
-          <HighlightList highlights={placed} onGoTo={goToHighlight} onRemove={removeHighlight} />
+          <HighlightList highlights={placed} isStored={isStored} onGoTo={goToHighlight} onRemove={(id) => { void removeHighlight(id); }} />
         </Panel>
       )}
       {panel === 'about' && (
@@ -311,7 +317,7 @@ export function Reader({ book, title, settings, onSettings }: {
       )}
 
       <div
-        ref={stage} className="reflow-stage" data-view-focus tabIndex={0} role="group"
+        ref={stage} className="reflow-stage" data-view-focus={isActive || undefined} tabIndex={0} role="group"
         aria-label="Book text" aria-describedby="reflow-keys"
         style={layout ? typography(layout.settings, layout.geometry) as CSSProperties : undefined}
         onCopy={onCopy} onPointerDown={() => setPanel(null)}
@@ -320,7 +326,7 @@ export function Reader({ book, title, settings, onSettings }: {
           <SourceContext value={source}>
             {layout && pageCount > 0 && (isScroll ? (
               <ScrollView
-                key={`${layout.id}:${jumps}`} ref={scrolling} layout={layout} place={place} renderPage={renderPage}
+                key={`${layout.id}:${jumps}:${outerJumps}`} ref={scrolling} layout={layout} place={place} renderPage={renderPage}
                 onPlace={(next, nextShare) => { moveTo(next); setScrollShare(nextShare); }}
               />
             ) : (
@@ -342,9 +348,9 @@ export function Reader({ book, title, settings, onSettings }: {
       {menu && (
         <SelectionMenu
           ref={menuElement} menu={menu} stage={stage}
-          onHighlight={addHighlight}
+          onHighlight={(locator) => { void addHighlight(locator); }}
           onCopy={(ranges) => { void copy(ranges); }}
-          onRemove={(id) => { removeHighlight(id); clear(); focusStage(); }}
+          onRemove={(id) => { void removeHighlight(id); clear(); focusStage(); }}
           rangesOf={(id) => placed.find((highlight) => highlight.id === id)?.ranges ?? []}
         />
       )}
@@ -380,12 +386,6 @@ export function Reader({ book, title, settings, onSettings }: {
         )}
       </div>
       <div ref={measureHost} className="reflow-measure-host" aria-hidden="true" />
-      {original && (
-        <SourceView
-          pdf={pdf} initialPage={original.pageIndex} startsLarge={original.isLarge}
-          highlights={sourceHighlights} onClose={closeSource}
-        />
-      )}
     </div>
   );
-}
+});

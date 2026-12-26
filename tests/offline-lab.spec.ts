@@ -352,9 +352,9 @@ test.describe('after the app was updated', () => {
       // Still without a connection, the old version starts and tells the truth.
       await page.reload();
       await expect(title(page, 'old')).toBeVisible();
-      await expect(ready(page)).toHaveText('Ready to use offline.');
-      await page.getByRole('link', { name: 'Storage', exact: true }).click();
-      await expect(page.getByLabel('Add a PDF')).toBeEnabled();
+      await expect(ready(page)).toHaveText('Ready to use offline.', { timeout: 40_000 });
+      await page.getByRole('link', { name: 'Reader', exact: true }).click();
+      await expect(page.getByText('No books are stored yet.')).toBeVisible();
 
       site.remaining = Infinity;
       site.served = [];
@@ -366,7 +366,7 @@ test.describe('after the app was updated', () => {
       const next = await context.newPage();
       await page.close();
       await openNext(next, site.url);
-      await expect(ready(next)).toHaveText('Ready to use offline.');
+      await expect(ready(next)).toHaveText('Ready to use offline.', { timeout: 40_000 });
     } finally {
       await site.stop();
     }

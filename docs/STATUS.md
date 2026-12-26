@@ -17,9 +17,24 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
-## M1 feasibility, ready for the owner's review
+## M2 persistence and import
 
-Read the [feasibility report](M1_FEASIBILITY_REPORT.md) first. It has the verdict, measurements, known limits and the decisions the owner needs to make. **M2 has not started and waits for that review.**
+Books, prepared text, highlights and the reading place stay on the device. See [ADR 0010](adr/0010-stored-books-and-resumable-text.md), [Storage](agents/storage.md) and [Reader](agents/reflow.md).
+
+| Requirement | State |
+| --- | --- |
+| P01, P21 | A PDF is stored first and then read by byte ranges. Original pages show at once, the text is prepared page by page and goes on after an interruption |
+| P22 | Quota, damage, repair, deletion and lasting storage are handled and explained. Without storage a PDF of up to 32 MB can still be read once |
+| P10, P15 in part | Highlights and place survive a reload and a new version of the text. Notes, bookmarks and statistics are M5 |
+| Password | Asked at each opening and kept in memory only |
+
+Windows 10, Node 24.22.1, Chromium 161, 2026-12-27: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 679 passed. All 156 browser tests passed, but not in one run: on a computer at full load 4 stopped at a time limit and 29 did not start, and those 33 passed when run again.
+
+Not proven: Firefox and WebKit with these changes, Safari, phones, power loss, a really full disk. The 250 MB file peaks at 695 MiB of resident memory, because the reader and the preparation each have it open. That may be too much for a phone. Opening a prepared 1,000-page book takes 6 to 10 seconds.
+
+## M1 feasibility, accepted
+
+Read the [feasibility report](M1_FEASIBILITY_REPORT.md) first. It has the verdict, measurements, known limits and the decisions the owner needs to make. The owner merged M1 on 2026-12-26.
 
 | Area | State | Handoff | Decision |
 | --- | --- | --- | --- |
@@ -43,7 +58,7 @@ Windows 10, Node 24.22.1 (the pinned version is 24.22.3), pnpm 11.25.0, 2026-12-
 | Same suite in Firefox 162 and Playwright WebKit 27.2 | Run before the last two rounds of fixes, on `3d427d6`: 215 passed, 37 failed, 2 skipped. The causes checked were test tools: no OPFS in Playwright WebKit on Windows, Chromium-only quota control, an offline switch that does not reach the Firefox service worker. One is real: WebKit downloads files again after an interrupted update |
 | `pnpm audit --audit-level high` | No known vulnerabilities |
 
-GitHub Actions has not run on this branch, because it has not been pushed. Independent QA and UI reviews are recorded in [M1 review](agents/m1-review.md).
+The Quality workflow is switched off in the repository, so GitHub has not repeated these checks. Independent QA and UI reviews are recorded in [M1 review](agents/m1-review.md).
 
 ## Requirement traceability
 
@@ -54,7 +69,7 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 | P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import, duplicates, cancel, recovery, 250 MB and 1,000 pages |
 | P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view, coverage ledger |
 | P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. No onboarding |
-| P08, P10 | T04, T06 | M1, M5 | Highlights and position by anchor, for the session only. No notes or correction |
+| P08, P10 | T04, T06 | M1, M2, M5 | Stored highlights and position, anchored to the original page and the quoted words. No notes or correction |
 | P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, page turn, text settings |
 | P13 | T09 | M6 | Pending |
 | P14 | T08 | M1, M6 | Offline English dictionary. No search |
@@ -68,7 +83,7 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 ## Next work
 
-1. The owner reviews the [feasibility report](M1_FEASIBILITY_REPORT.md) and answers its decisions.
+1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. After acceptance, start M2: connect storage to the reader, add password entry, and store positions by original page, place and quoted words.
+3. Continue with M3, reconstruction.
 4. Continue reconstruction with the open findings V5 to V10 and T10 to T12 in the [M1 review](agents/m1-review.md).

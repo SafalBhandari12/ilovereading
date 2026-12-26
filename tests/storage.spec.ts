@@ -1,5 +1,4 @@
-import { randomBytes } from 'node:crypto';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,6 +6,10 @@ import { expect, test } from '@playwright/test';
 import type { CDPSession, Page } from '@playwright/test';
 import { build } from 'vite';
 import type { HarnessRequest } from '../apps/web/src/storage/testing/harness-worker';
+import type { StoredBook } from '../apps/web/src/storage/library-db';
+import {
+  announcement, bookNamed, books, chooser, closeBook, fixture, openStorage, original, originalStatus, privateFiles, records, savedPages, showBook, stage, changeRecords,
+} from './reader-page';
 
 type LargePdf = { path: string; bytes: number; sha256: string };
 // The generator is plain JavaScript shared with the measurement script.
@@ -14,24 +17,17 @@ const generator: {
   writeLargePdf(path: string, options: { pageCount: number; imageSide: number }): Promise<LargePdf>;
 } = await import(new URL('../scripts/large-pdf.mjs', import.meta.url).href);
 
-const fixture = (name: string) => fileURLToPath(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url));
 const small = fixture('single-column.pdf');
+const smallText = 'Rain softened the path to the old bridge.';
 let directory: string;
 /** Long enough to be interrupted in the middle of copying. */
 let large: LargePdf;
-/** Enough pages to be interrupted in the middle of processing. */
-let manyPages: LargePdf;
-/** Starts like a PDF and is noise after that. PDF.js searches it for about 20 seconds before it gives up. */
-let junk: string;
 let harness: string;
 
 test.beforeAll(async () => {
   test.setTimeout(90_000);
   directory = await mkdtemp(join(tmpdir(), 'rs-'));
   large = await generator.writeLargePdf(join(directory, 'large.pdf'), { pageCount: 40, imageSide: 1290 });
-  manyPages = await generator.writeLargePdf(join(directory, 'many-pages.pdf'), { pageCount: 400, imageSide: 0 });
-  junk = join(directory, 'junk.pdf');
-  await writeFile(junk, Buffer.concat([Buffer.from('%PDF-1.7\n'), randomBytes(30_000_000)]));
   const bundle = await build({
     configFile: false,
     logLevel: 'error',
@@ -70,18 +66,6 @@ function askHarness(page: Page, request: HarnessRequest) {
   }, { code: harness, request });
 }
 
-/** What is really in the private file system, read without any app code. */
-function privateFiles(page: Page) {
-  return page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    const directory = await root.getDirectoryHandle('reader-files', { create: true });
-    const entries = (directory as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values();
-    const files: { name: string; size: number }[] = [];
-    for await (const handle of entries) files.push({ name: handle.name, size: (await handle.getFile()).size });
-    return files;
-  });
-}
-
 async function changeStoredFile(page: Page, change: 'remove' | 'truncate' | 'flip') {
   await page.evaluate(async (change) => {
     const root = await navigator.storage.getDirectory();
@@ -101,21 +85,23 @@ async function changeStoredFile(page: Page, change: 'remove' | 'truncate' | 'fli
   }, change);
 }
 
-const chooser = (page: Page) => page.getByLabel('Add a PDF');
-const books = (page: Page) => page.getByRole('list', { name: 'Stored files' }).getByRole('listitem');
-const bookNamed = (page: Page, name: string) => books(page).filter({ has: page.getByRole('heading', { name, exact: true }) });
-const announcement = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
-const pageImage = (page: Page, position: string) => page.getByRole('img', { name: `Page ${position}`, exact: true });
-
-async function openStorage(page: Page) {
-  await page.goto('/app#storage');
-  await expect(chooser(page)).toBeEnabled();
-}
-
 async function importFile(page: Page, path: string, name: string) {
   await chooser(page).setInputFiles(path);
   await expect(announcement(page, `Added ${name}.`)).toBeVisible({ timeout: 60_000 });
+  // The pages are counted when the book opens.
+  await expect.poll(async () => (await records<StoredBook>(page, 'books')).every(({ pageCount }) => pageCount !== null)).toBe(true);
+  await closeBook(page);
 }
+
+/** Opens the only stored book and waits for its text. */
+async function readStored(page: Page) {
+  await books(page).getByRole('button', { name: 'Open' }).click();
+  await showBook(page);
+  await expect(stage(page)).toContainText(smallText);
+}
+
+/** A page of the original that is really drawn. */
+const drawnPage = (page: Page, number: number) => original(page).locator(`canvas[data-drawn][aria-label="Original page ${number}"]`);
 
 /** Resolves while bytes are still being copied. */
 async function startLargeImport(page: Page) {
@@ -157,11 +143,12 @@ test('keeps an imported PDF across a browser restart', async ({ playwright, brow
     const reopened = await second.newPage();
     await openStorage(reopened);
     await expect(books(reopened)).toContainText('large.pdf');
-    await reopened.getByRole('button', { name: 'Open' }).click();
-    await expect(pageImage(reopened, '1 of 40')).toBeVisible({ timeout: 20_000 });
+    await books(reopened).getByRole('button', { name: 'Open' }).click();
+    await expect(drawnPage(reopened, 1)).toBeVisible({ timeout: 20_000 });
     await reopened.getByRole('spinbutton', { name: 'Page' }).fill('37');
     await reopened.getByRole('button', { name: 'Go' }).click();
-    await expect(pageImage(reopened, '37 of 40')).toBeVisible({ timeout: 20_000 });
+    await expect(originalStatus(reopened)).toHaveText('Original page 37 of 40');
+    await expect(drawnPage(reopened, 37)).toBeVisible({ timeout: 20_000 });
     await second.close();
   } finally {
     await rm(profile, { recursive: true, force: true, maxRetries: 5 }).catch(() => undefined);
@@ -177,8 +164,7 @@ test('works on the IndexedDB fallback when private files are unavailable', async
   await openStorage(page);
   await importFile(page, small, 'single-column.pdf');
   await page.reload();
-  await page.getByRole('button', { name: 'Open' }).click();
-  await expect(pageImage(page, '1 of 2')).toBeVisible();
+  await readStored(page);
   expect(await page.evaluate(async () => {
     const open = indexedDB.open('reader-file-chunks');
     await new Promise((resolve) => { open.onsuccess = resolve; });
@@ -205,11 +191,12 @@ test('removes the partial copy after a tab is closed in the middle of copying', 
 
   await openStorage(reopened);
   await expect(announcement(reopened, 'Adding large.pdf was interrupted')).toBeVisible();
-  await expect(reopened.getByText('No files are stored yet.')).toBeVisible();
+  await expect(reopened.getByText('No books are stored yet.')).toBeVisible();
   expect(await privateFiles(reopened)).toEqual([]);
 
   await importFile(reopened, large.path, 'large.pdf');
   await expect(books(reopened)).toHaveCount(1);
+  await expect(announcement(reopened, 'was interrupted')).toHaveCount(0);
 });
 
 test('leaves a copy alone while another tab is still making it', async ({ page, context }) => {
@@ -230,8 +217,7 @@ for (const at of ['verified', 'file-published'] as const) {
     expect(await askHarness(page, { type: 'crash', at, name: 'late.pdf', bytes })).toBeUndefined();
     await openStorage(page);
     await expect(announcement(page, 'Adding late.pdf was interrupted at the last step.')).toBeVisible();
-    await page.getByRole('button', { name: 'Open' }).click();
-    await expect(pageImage(page, '1 of 2')).toBeVisible();
+    await readStored(page);
   });
 }
 
@@ -244,8 +230,7 @@ for (const after of ['stat', 'read'] as const) {
     await page.reload();
     await expect(books(page)).toHaveCount(1);
     await expect(books(page)).toContainText('again.pdf');
-    await page.getByRole('button', { name: 'Open' }).click();
-    await expect(pageImage(page, '1 of 2')).toBeVisible();
+    await readStored(page);
     expect(await privateFiles(page)).toHaveLength(1);
   });
 }
@@ -275,6 +260,10 @@ test('recognizes an exact duplicate under another name', async ({ page }) => {
     name: 'renamed.pdf', mimeType: 'application/pdf', buffer: await readFile(small),
   });
   await expect(announcement(page, 'already stored as single-column.pdf')).toBeVisible();
+  // The stored book opens, under its own name.
+  await showBook(page);
+  await expect(page.getByRole('heading', { name: 'single-column', exact: true })).toBeVisible();
+  await closeBook(page);
   await expect(books(page)).toHaveCount(1);
   expect(await privateFiles(page)).toHaveLength(1);
 });
@@ -286,6 +275,7 @@ test('keeps one book when two tabs import the same PDF at once', async ({ page, 
   const outcome = /^Added large\.pdf\.$|already stored as large\.pdf/;
   await expect(announcement(page, outcome)).toBeVisible({ timeout: 60_000 });
   await expect(announcement(other, outcome)).toBeVisible({ timeout: 60_000 });
+  await Promise.all([closeBook(page), closeBook(other)]);
   await expect(books(page)).toHaveCount(1);
   await expect(books(other)).toHaveCount(1);
   expect(await privateFiles(page)).toEqual([
@@ -305,12 +295,12 @@ for (const { change, notice } of [
     await changeStoredFile(page, change);
     await page.reload();
     await expect(books(page)).toContainText(notice);
-    await expect(page.getByRole('button', { name: 'Open' })).toHaveCount(0);
+    await expect(books(page).getByRole('button', { name: 'Open' })).toHaveCount(0);
 
     await chooser(page).setInputFiles(small);
-    await expect(announcement(page, 'Repaired the stored copy of single-column.pdf.')).toBeVisible();
-    await page.getByRole('button', { name: 'Open' }).click();
-    await expect(pageImage(page, '1 of 2')).toBeVisible();
+    await expect(announcement(page, 'Repaired the stored copy of single-column.pdf. Its text is read again.')).toBeVisible();
+    await showBook(page);
+    await expect(stage(page)).toContainText(smallText);
     expect(await privateFiles(page)).toHaveLength(1);
   });
 }
@@ -332,11 +322,13 @@ test('replaces a damaged stored copy when the same PDF is added again', async ({
   await changeStoredFile(page, 'flip');
   await chooser(page).setInputFiles(small);
   await expect(announcement(page, 'Repaired the stored copy of single-column.pdf.')).toBeVisible();
+  await showBook(page);
+  await closeBook(page);
   await page.getByRole('button', { name: 'Check file' }).click();
   await expect(announcement(page, 'single-column.pdf matches the original.')).toBeVisible();
   await expect(books(page)).toHaveCount(1);
   await expect(books(page)).toContainText('2 pages');
-  await expect(page.getByRole('button', { name: 'Open' })).toBeVisible();
+  await expect(books(page).getByRole('button', { name: 'Open' })).toBeVisible();
   expect(await privateFiles(page)).toHaveLength(1);
 });
 
@@ -345,131 +337,55 @@ test('forgets what it found out about a damaged copy once that is repaired', asy
   await importFile(page, small, 'single-column.pdf');
   await expect(books(page)).toContainText('2 pages');
   await changeStoredFile(page, 'flip');
-  // As a count or an extraction leaves it when it meets the damage.
-  await page.evaluate(async () => {
-    const open = indexedDB.open('reader-library');
-    await new Promise((resolve) => { open.onsuccess = resolve; });
-    const transaction = open.result.transaction('books', 'readwrite');
-    const request = transaction.objectStore('books').openCursor();
-    request.onsuccess = () => {
-      request.result?.update({ ...request.result.value, problem: 'unreadable-pdf', pageCount: null });
-    };
-    await new Promise((resolve) => { transaction.oncomplete = resolve; });
-    open.result.close();
-  });
+  // As opening it leaves it when PDF.js meets the damage.
+  await changeRecords(page, 'books', { problem: 'unreadable-pdf', pageCount: null });
   await page.reload();
-  await expect(books(page).getByRole('button')).toHaveText(['Delete']);
+  await expect(books(page)).toContainText('single-column.pdf is damaged or not a real PDF. Add another copy, or delete it.');
+  await expect(books(page).getByRole('button')).toHaveText(['Try again', 'Check file', 'Delete']);
   await chooser(page).setInputFiles(small);
   await expect(announcement(page, 'Repaired the stored copy of single-column.pdf.')).toBeVisible();
+  await showBook(page);
+  await closeBook(page);
   await expect(books(page)).toContainText('2 pages');
+  await expect(books(page)).not.toContainText('damaged');
   await expect(books(page).getByRole('button', { name: 'Open' })).toBeVisible();
 });
 
-test('removes the text of a damaged copy when that is replaced, and extracts it again', async ({ page }) => {
+test('replaces the text of a damaged copy when that is repaired', async ({ page }) => {
   await openStorage(page);
-  await importFile(page, small, 'single-column.pdf');
-  await page.getByRole('button', { name: 'Extract text' }).click();
-  await expect(books(page)).toContainText('Text saved for all 2 pages.');
-  const { texts } = await savedPages(page);
-  expect(texts).toHaveLength(2);
-  // What a damaged copy leaves behind: one page read wrongly, one not at all.
-  await page.evaluate(async () => {
-    const open = indexedDB.open('reader-library');
-    await new Promise((resolve) => { open.onsuccess = resolve; });
-    const transaction = open.result.transaction(['books', 'pages'], 'readwrite');
-    transaction.objectStore('books').openCursor().onsuccess = ({ target }) => {
-      const cursor = (target as IDBRequest<IDBCursorWithValue | null>).result;
-      cursor?.update({ ...cursor.value, failedPages: 1 });
-    };
-    transaction.objectStore('pages').openCursor().onsuccess = ({ target }) => {
-      const cursor = (target as IDBRequest<IDBCursorWithValue | null>).result;
-      cursor?.update({ status: 'text', text: 'wrong', truncated: false });
-    };
-    await new Promise((resolve) => { transaction.oncomplete = resolve; });
-    open.result.close();
-  });
+  await chooser(page).setInputFiles(small);
+  await showBook(page);
+  await closeBook(page);
+  const pages = await savedPages(page);
+  expect(pages).toHaveLength(2);
+  // What a damaged copy leaves behind: wrong text, and a page that could not be read.
+  const [first] = pages;
+  await changeRecords(page, 'pages', { page: { ...first!.page, runs: [] } });
   await changeStoredFile(page, 'flip');
   await page.reload();
-  await expect(books(page)).toContainText('1 page could not be read.');
-
   await chooser(page).setInputFiles(small);
-  await expect(announcement(page, 'The text saved from the damaged copy was removed. Extract it again.')).toBeVisible();
-  await expect(books(page)).not.toContainText('Text saved');
-  await expect(books(page)).not.toContainText('could not be read');
-  expect(await savedPages(page)).toEqual({ processedPages: 0, texts: [] });
-  await page.getByRole('button', { name: 'Extract text' }).click();
-  await expect(books(page)).toContainText('Text saved for all 2 pages.');
-  expect((await savedPages(page)).texts).toEqual(texts);
-});
-
-test('says which text may be missing from a file with damaged pages', async ({ page }) => {
-  await openStorage(page);
-  await importFile(page, fixture('damaged.pdf'), 'damaged.pdf');
-  await page.getByRole('button', { name: 'Extract text' }).click();
-  await expect(books(page)).toContainText('Text saved for 4 of 4 pages. 2 pages are damaged, so text may be missing.');
-  await expect(books(page)).not.toContainText('for all');
-  await page.getByRole('button', { name: 'Open' }).click();
-  for (const { number, isDamaged } of [{ number: 1, isDamaged: false }, { number: 2, isDamaged: true }]) {
-    await page.getByRole('spinbutton', { name: 'Page' }).fill(String(number));
-    await page.getByRole('button', { name: 'Go' }).click();
-    const saved = page.getByRole('group').filter({ hasText: 'Saved text for this page' });
-    await expect(pageImage(page, `${number} of 4`)).toBeVisible();
-    await saved.locator('summary').click();
-    await expect(saved.getByText('This page is damaged, so text may be missing.')).toHaveCount(isDamaged ? 1 : 0);
-  }
-});
-
-test('stops counting pages at once and imports another PDF meanwhile', async ({ page }) => {
-  await openStorage(page);
-  await importFile(page, junk, 'junk.pdf');
-  const slow = bookNamed(page, 'junk.pdf');
-  await expect(slow).toContainText('counting pages…');
-
-  await importFile(page, small, 'single-column.pdf');
-  await expect(bookNamed(page, 'single-column.pdf')).toContainText('2 pages');
-  await expect(slow).toContainText('counting pages…');
-
-  await slow.getByRole('button', { name: 'Stop counting' }).click();
-  await expect(slow).toContainText('pages not counted', { timeout: 1000 });
-  await expect(slow.getByRole('button', { name: 'Count pages' })).toBeFocused();
-  await slow.getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('button', { name: 'Delete file' }).click();
-  await expect(announcement(page, 'Deleted junk.pdf.')).toBeVisible();
-  await expect(books(page)).toHaveCount(1);
-});
-
-test('gives up counting pages after 30 seconds and says so', async ({ page }) => {
-  await page.clock.install();
-  await openStorage(page);
-  await importFile(page, junk, 'junk.pdf');
-  await expect(books(page)).toContainText('counting pages…');
-  const reason = 'Counting the pages of junk.pdf took too long, so it was stopped.';
-  // The limit starts when PDF.js does, a moment after the row says that it is counting.
-  await expect(async () => {
-    await page.clock.fastForward(31_000);
-    await expect(books(page).getByRole('alert')).toContainText(reason, { timeout: 1000 });
-  }).toPass({ timeout: 10_000 });
-  await page.reload();
-  await expect(books(page)).toContainText(reason);
-  await expect(page.getByRole('button', { name: 'Count pages' })).toBeVisible();
+  await expect(announcement(page, 'Repaired the stored copy of single-column.pdf. Its text is read again.')).toBeVisible();
+  await showBook(page);
+  await expect(stage(page)).toContainText(smallText);
+  expect(await savedPages(page)).toEqual(pages);
 });
 
 test('explains files that cannot be opened in their own rows and offers only what works', async ({ page }) => {
   await openStorage(page);
   await importFile(page, small, 'single-column.pdf');
+  await chooser(page).setInputFiles(fixture('corrupt.pdf'));
+  await expect(page.getByRole('alert')).toHaveText('This PDF is damaged or incomplete, so it could not be opened. Try another copy of the file.');
+  await closeBook(page);
+  await chooser(page).setInputFiles(fixture('password.pdf'));
+  await page.getByRole('form', { name: 'password.pdf needs a password' }).getByRole('button', { name: 'Cancel' }).click();
   const corrupt = bookNamed(page, 'corrupt.pdf');
   const locked = bookNamed(page, 'password.pdf');
-  // The problem can replace the “Added” message before a test sees it.
-  for (const [name, book] of [['corrupt.pdf', corrupt], ['password.pdf', locked]] as const) {
-    await chooser(page).setInputFiles(fixture(name));
-    await expect(book.getByRole('alert')).toBeVisible();
-  }
   const check = async () => {
     await expect(corrupt).toContainText('corrupt.pdf is damaged or not a real PDF. Add another copy, or delete it.');
-    await expect(corrupt.getByRole('button')).toHaveText(['Delete']);
-    await expect(locked).toContainText('Needs a password. This app cannot open it yet.');
-    await expect(locked.getByRole('button')).toHaveText(['Check file', 'Delete']);
-    await expect(bookNamed(page, 'single-column.pdf').getByRole('button')).toHaveText(['Open', 'Extract text', 'Check file', 'Delete']);
+    await expect(corrupt.getByRole('button')).toHaveText(['Try again', 'Check file', 'Delete']);
+    await expect(locked).toContainText('Asks for its password each time you open it.');
+    await expect(locked.getByRole('button')).toHaveText(['Open', 'Check file', 'Delete']);
+    await expect(bookNamed(page, 'single-column.pdf').getByRole('button')).toHaveText(['Open', 'Check file', 'Delete']);
   };
   await check();
   await page.reload();
@@ -480,105 +396,30 @@ test('explains files that cannot be opened in their own rows and offers only wha
 test('explains a file that disappears while it is open', async ({ page }) => {
   await openStorage(page);
   await importFile(page, large.path, 'large.pdf');
-  await page.getByRole('button', { name: 'Open' }).click();
-  await expect(pageImage(page, '1 of 40')).toBeVisible();
+  await books(page).getByRole('button', { name: 'Open' }).click();
+  await expect(drawnPage(page, 1)).toBeVisible();
+  // The pages in reach were read ahead by the preparation of the text.
   await changeStoredFile(page, 'remove');
-  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('spinbutton', { name: 'Page' }).fill('39');
+  await page.getByRole('button', { name: 'Go' }).click();
   await expect(page.getByRole('alert')).toContainText('The stored copy of large.pdf is gone.');
-});
-
-function savedPages(page: Page) {
-  return page.evaluate(async () => {
-    const open = indexedDB.open('reader-library');
-    await new Promise((resolve) => { open.onsuccess = resolve; });
-    const transaction = open.result.transaction(['books', 'pages']);
-    const books = transaction.objectStore('books').getAll();
-    const pages = transaction.objectStore('pages').getAll();
-    await new Promise((resolve) => { transaction.oncomplete = resolve; });
-    open.result.close();
-    return {
-      processedPages: Number(books.result[0]?.processedPages),
-      texts: pages.result.map((saved): string => saved.text),
-    };
-  });
-}
-
-test('resumes text extraction at the next page after a reload', async ({ page }) => {
-  await openStorage(page);
-  await importFile(page, manyPages.path, 'many-pages.pdf');
-  await page.getByRole('button', { name: 'Extract text' }).click();
-  await expect.poll(async () => (await savedPages(page)).processedPages).toBeGreaterThan(12);
-  await page.reload();
-
-  const resume = page.getByRole('button', { name: 'Resume extraction' });
-  await expect(resume).toBeVisible();
-  const before = await savedPages(page);
-  expect(before.processedPages).toBeLessThan(400);
-  expect(before.texts).toHaveLength(before.processedPages);
-  expect(before.texts[11]).toContain('Page 12 of 400');
-  // Processing a saved page again would overwrite this marker.
-  await page.evaluate(async () => {
-    const open = indexedDB.open('reader-library');
-    await new Promise((resolve) => { open.onsuccess = resolve; });
-    const transaction = open.result.transaction('pages', 'readwrite');
-    const request = transaction.objectStore('pages').openCursor();
-    request.onsuccess = () => {
-      request.result?.update({ ...request.result.value, text: 'saved before reload' });
-      request.result?.continue();
-    };
-    await new Promise((resolve) => { transaction.oncomplete = resolve; });
-    open.result.close();
-  });
-
-  await resume.click();
-  await expect(books(page)).toContainText('Text saved for all 400 pages.', { timeout: 60_000 });
-  const { texts } = await savedPages(page);
-  expect(texts).toHaveLength(400);
-  expect(texts.filter((text) => text === 'saved before reload')).toHaveLength(before.processedPages);
-  expect(texts[399]).toContain('Page 400 of 400');
-});
-
-test('keeps focus in the row when text extraction ends', async ({ page }) => {
-  await openStorage(page);
-  await importFile(page, small, 'single-column.pdf');
-  await expect(books(page)).toContainText('2 pages');
-  await page.getByRole('button', { name: 'Extract text' }).focus();
-  await page.keyboard.press('Enter');
-  await expect(books(page)).toContainText('Text saved for all 2 pages.');
-  await expect(page.getByRole('button', { name: /extract/i })).toHaveCount(0);
-  await expect(page.getByRole('heading', { name: 'single-column.pdf' })).toBeFocused();
-  await page.keyboard.press('Tab');
-  await expect(page.getByRole('button', { name: 'Open' })).toBeFocused();
-});
-
-test('pauses extraction and refuses to run it in two tabs', async ({ page, context }) => {
-  await openStorage(page);
-  await importFile(page, manyPages.path, 'many-pages.pdf');
-  const other = await context.newPage();
-  await openStorage(other);
-  await page.getByRole('button', { name: 'Extract text' }).click();
-  await expect(books(page)).toContainText(/Text saved for [1-9]\d* of 400 pages/);
-  await other.getByRole('button', { name: 'Extract text' }).click();
-  await expect(other.getByRole('alert')).toHaveText('Another tab is already working on many-pages.pdf.');
-  await page.getByRole('button', { name: 'Pause extraction' }).click();
-  await expect(page.getByRole('button', { name: 'Resume extraction' })).toBeVisible();
 });
 
 test('deletes a stored file only after confirmation', async ({ page }) => {
   await openStorage(page);
   await importFile(page, small, 'single-column.pdf');
   await page.getByRole('button', { name: 'Delete' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Delete this stored file?' });
-  await dialog.getByRole('button', { name: 'Keep file' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Delete this book?' });
+  await dialog.getByRole('button', { name: 'Keep book' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(books(page)).toHaveCount(1);
 
   await page.getByRole('button', { name: 'Delete' }).click();
-  await dialog.getByRole('button', { name: 'Delete file' }).click();
+  await dialog.getByRole('button', { name: 'Delete book' }).click();
   await expect(announcement(page, 'Deleted single-column.pdf.')).toBeVisible();
   expect(await privateFiles(page)).toEqual([]);
   await page.reload();
-  await expect(page.getByText('No files are stored yet.')).toBeVisible();
+  await expect(page.getByText('No books are stored yet.')).toBeVisible();
 });
 
 test('rejects files that are empty or not PDFs before copying', async ({ page }) => {
@@ -596,31 +437,14 @@ test('shows a file name without its invisible characters', async ({ page }) => {
   const name = 'invoice-\u202efdp.exe\u0007.pdf';
   await chooser(page).setInputFiles({ name, mimeType: 'application/pdf', buffer: await readFile(small) });
   await expect(announcement(page, 'Added invoice-fdp.exe.pdf.')).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'invoice-fdp.exe', exact: true })).toBeVisible();
+  await expect(page.locator('body')).not.toContainText('\u202e');
+  expect(await page.locator('body').textContent()).not.toContain('\u0007');
+  await closeBook(page);
   await expect(page.getByRole('heading', { name: 'invoice-fdp.exe.pdf', exact: true })).toBeVisible();
   const shown = await page.locator('body').textContent();
   for (const hidden of ['\u202e', '\u0007']) expect(shown).not.toContain(hidden);
 });
-
-for (const { what, blocked } of [
-  { what: 'IndexedDB is blocked', blocked: 'indexedDB' },
-  { what: 'the origin is not secure', blocked: 'isSecureContext' },
-] as const) {
-  test(`explains why no PDF can be added when ${what}`, async ({ page }) => {
-    await page.addInitScript((blocked) => {
-      if (blocked === 'isSecureContext') {
-        Object.defineProperty(window, 'isSecureContext', { value: false });
-        return;
-      }
-      Object.defineProperty(IDBFactory.prototype, 'open', {
-        value: () => { throw new DOMException('Blocked', 'SecurityError'); },
-      });
-    }, blocked);
-    await page.goto('/app#storage');
-    await expect(page.getByRole('alert')).toContainText('This browser does not let the app store files here, so no PDF can be added.');
-    await expect(chooser(page)).toBeDisabled();
-    await expect(page.getByText('No files are stored yet.')).toHaveCount(0);
-  });
-}
 
 function limitQuota(session: CDPSession, page: Page, quotaSize: number) {
   return session.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize });
@@ -661,8 +485,8 @@ for (const { scripts, works } of [
     await chooser(page).setInputFiles(small);
     if (works) {
       await expect(announcement(page, 'Added single-column.pdf.')).toBeVisible();
-      await page.getByRole('button', { name: 'Open' }).click();
-      await expect(pageImage(page, '1 of 2')).toBeVisible();
+      await showBook(page);
+      await expect(stage(page)).toContainText(smallText);
     } else {
       await expect(page.getByRole('alert')).toBeVisible();
       await expect(books(page)).toHaveCount(0);
@@ -676,8 +500,16 @@ test('fits a 360 px screen with a long file name', async ({ page }) => {
   await chooser(page).setInputFiles({
     name: `${'averylongfilename'.repeat(8)}.pdf`, mimeType: 'application/pdf', buffer: await readFile(small),
   });
+  const fits = async () => expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await showBook(page);
+  await fits();
+  await page.getByRole('button', { name: 'Original' }).click();
+  await expect(drawnPage(page, 1)).toBeVisible();
+  await fits();
+  await closeBook(page);
   await expect(books(page)).toContainText('2 pages');
-  await page.getByRole('button', { name: 'Open' }).click();
-  await expect(pageImage(page, '1 of 2')).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
+  await fits();
+  await page.getByRole('button', { name: 'Delete' }).click();
+  await expect(page.getByRole('dialog')).toBeVisible();
+  await fits();
 });
