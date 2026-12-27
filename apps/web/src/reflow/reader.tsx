@@ -1,121 +1,139 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ClipboardEvent, CSSProperties, KeyboardEvent } from 'react';
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, Ref } from 'react';
+import type { Chapter } from '../document/chapters';
 import type { Locator, TextRange } from '../document/model';
-import { ActionButton } from '../action-button';
-import type { BookText } from './build-text';
-import { ChapterList } from './chapter-list';
-import { copiedText } from './copied-text';
-import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
-import { rangesFromDom } from './dom-selection';
-import { createPosition, normalizeRanges, resolvePosition, sourcePageAt, sourcePagesOf } from './locator';
-import type { OpenBook } from './open-book';
 import { FactsContext, SourceContext } from './book-context';
 import type { PageSource } from './book-context';
+import { copiedText } from './copied-text';
+import { rangesFromDom } from './dom-selection';
+import type { PlacedHighlight } from './highlights';
 import type { BlockHighlight } from './inline-text';
+import type { BookLayout } from './layout-document';
+import { createPosition, normalizeRanges, resolvePosition, sourcePageAt, sourcePagesOf } from './locator';
+import type { OpenBook } from './open-book';
 import { PageContent } from './page-content';
 import { PagedView } from './paged-view';
 import type { TurnHandle } from './paged-view';
 import { firstTextOffset, pageAt } from './paginate';
-import { CoverageNotes, HighlightList } from './panel-content';
-import { Panel, TextSettings } from './reader-controls';
-import { useBookLayout, useForcedColors, useMessage, usePrefersReducedMotion, useStageSize } from './reader-hooks';
+import { paintRanges } from './paint-ranges';
+import { useBookLayout, usePrefersReducedMotion, useStageSize } from './reader-hooks';
+import type { StageSize } from './reader-hooks';
+import { ReaderProgress } from './reader-progress';
+import type { Stops } from './reader-progress';
+import { readerTexts as texts } from './reader-texts';
 import { ScrollView } from './scroll-view';
-import type { Place, ScrollHandle } from './scroll-view';
+import type { Place, ScrolledTo, ScrollHandle } from './scroll-view';
 import { SelectionMenu } from './selection-menu';
-import { placeHighlights } from './highlights';
-import type { Highlight, PlacedHighlight } from './highlights';
-import { canShowTwoPages, typography } from './settings';
+import type { MenuActions } from './selection-menu';
+import { typography } from './settings';
 import type { ReaderSettings } from './settings';
+import { playTurn } from './turn-sound';
+import { useHeldKeys } from './use-held-keys';
+import type { BookKey } from './use-held-keys';
 import { useSelection } from './use-selection';
+import type { ReaderMenu } from './use-selection';
 
-type PanelName = 'chapters' | 'text' | 'highlights' | 'about';
+export type ReaderHandle = {
+  /** Returns true when the key was for the book. */
+  onKey: (event: KeyboardEvent) => boolean;
+  focus: () => void;
+};
 
-const sameRanges = (a: readonly TextRange[], b: readonly TextRange[]) => JSON.stringify(a) === JSON.stringify(b);
+/** What is on screen now. */
+export type ShownText = { pdfPages: readonly number[] };
 
-export const Reader = memo(function Reader({
-  book, title, isActive, isStored, advice, settings, onSettings, jumps: outerJumps, position, onPosition, highlights, onHighlight, onRemove, onOriginal,
-}: {
+/** A place that somebody asked for, from the contents or the list of highlights. A new object is a new request. */
+export type Found = { ranges: readonly TextRange[] };
+
+const foundMs = 2600;
+const moveKeys: ReadonlySet<string> = new Set(['ArrowRight', 'ArrowLeft', 'ArrowUp', 'ArrowDown', 'PageDown', 'PageUp', 'Home', 'End']);
+
+type Props = {
   book: OpenBook;
-  title: string;
   /** False while the original pages are shown instead. */
   isActive: boolean;
-  isStored: boolean;
-  /** From the longest text known, which can be a newer one than this. */
-  advice: BookText['advice'];
   settings: ReaderSettings;
-  onSettings: (settings: ReaderSettings) => void;
   /** Changes when `position` was set from outside, so that the text has to move there. */
   jumps: number;
   position: Locator | null;
   onPosition: (position: Locator) => void;
-  highlights: readonly Highlight[];
-  /** Both resolve to null once it is stored, or to what went wrong. */
-  onHighlight: (locator: Locator) => Promise<string | null>;
-  onRemove: (id: string) => Promise<string | null>;
+  marks: readonly PlacedHighlight[];
+  chapters: readonly Chapter[];
+  found: Found | null;
+  /** Where the reader was before the last jump. */
+  before: Locator | null;
+  onLeave: () => void;
+  onReturn: () => void;
+  onShown: (shown: ShownText) => void;
+  onLayout: (layout: BookLayout, stage: StageSize) => void;
+  onTap: () => void;
   onOriginal: (pageIndex: number, isLarge: boolean) => void;
-}) {
-  const { document: text, pdf, facts, chapters, soFar } = book;
+  onPlaceLost: () => void;
+  /** `done` clears the selection and gives the focus back to the page. */
+  menuFor: (menu: ReaderMenu, done: () => void) => MenuActions | null;
+  ref: Ref<ReaderHandle>;
+};
+
+/** The text of an open book on its pages, and the bar that says where in it the reader is. */
+export const Reader = memo(function Reader({
+  book, isActive, settings, jumps, position, onPosition, marks, chapters, found, before,
+  onLeave, onReturn, onShown, onLayout, onTap, onOriginal, onPlaceLost, menuFor, ref,
+}: Props) {
+  const { document: text, pdf, facts, soFar } = book;
   const { blocks } = text;
   const stage = useRef<HTMLDivElement>(null);
   const measureHost = useRef<HTMLDivElement>(null);
   const turns = useRef<TurnHandle>(null);
   const scrolling = useRef<ScrollHandle>(null);
-  const panelButtons = useRef<Partial<Record<PanelName, HTMLButtonElement | null>>>({});
-
-  const [panel, setPanel] = useState<PanelName | null>(null);
-  const [message, setMessage] = useMessage();
-  const [scrollShare, setScrollShare] = useState<number | null>(null);
-  const [jumps, setJumps] = useState(0);
+  const [scrolled, setScrolled] = useState<ScrolledTo | null>(null);
 
   const { size: stageSize, isShown } = useStageSize(stage);
   const prefersReducedMotion = usePrefersReducedMotion();
-  const hasForcedColors = useForcedColors();
   const { menu, menuElement, isKeyboardMode, clear, onKey, openHighlight } = useSelection(text, stage);
 
-  const placed = useMemo(() => placeHighlights(text, highlights), [text, highlights]);
   const highlightsByBlock = useMemo(() => {
     const map = new Map<string, BlockHighlight[]>();
-    for (const { id, ranges } of placed) {
+    for (const { id, color, ranges } of marks) {
       for (const range of ranges ?? []) {
-        map.set(range.blockId, [...map.get(range.blockId) ?? [], { id, range }]);
+        map.set(range.blockId, [...map.get(range.blockId) ?? [], { id, range, color }]);
       }
     }
     return map;
-  }, [placed]);
-  const notes = useMemo(() => coverageNotes(text), [text]);
-  const warningCount = notes.filter(({ kind }) => kind === 'warning').length;
-  const source = useMemo<PageSource>(
-    () => ({ pdf, viewOriginal: onOriginal }), [pdf, onOriginal],
-  );
+  }, [marks]);
+  const source = useMemo<PageSource>(() => ({ pdf, viewOriginal: onOriginal }), [pdf, onOriginal]);
   const indexById = useMemo(() => new Map(blocks.map(({ id }, index) => [id, index])), [blocks]);
 
-  const found = useMemo(() => position && resolvePosition(text, position), [position, text]);
+  const resolved = useMemo(() => position && resolvePosition(text, position), [position, text]);
   const place = useMemo<Place>(() => {
-    const blockIndex = found ? indexById.get(found.range.blockId) : undefined;
-    return found && blockIndex !== undefined ? { blockIndex, offset: found.range.start } : { blockIndex: 0, offset: 0 };
-  }, [found, indexById]);
+    const blockIndex = resolved ? indexById.get(resolved.range.blockId) : undefined;
+    return resolved && blockIndex !== undefined ? { blockIndex, offset: resolved.range.start } : { blockIndex: 0, offset: 0 };
+  }, [resolved, indexById]);
 
   const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings, place);
 
   // A quoted place that is gone is worth a word. One that only names a page was never exact, and one on a
   // page that is not ready yet is not gone.
-  const isLater = soFar !== null && (position?.source[0]?.pageIndex ?? 0) >= soFar.pages;
-  const isLost = useRef(position !== null && position.quote.exact !== '' && !found?.isExact && !isLater);
+  const isPart = soFar !== null;
+  const isLater = isPart && (position?.source[0]?.pageIndex ?? 0) >= soFar.pages;
+  const isLost = useRef(position !== null && position.quote.exact !== '' && !resolved?.isExact && !isLater);
   useEffect(() => {
     if (!isLost.current) return;
     isLost.current = false;
-    setMessage({ text: 'Your exact place was not found in this version of the text. This is the nearest one.', kind: 'problem' });
-  }, [setMessage]);
+    onPlaceLost();
+  }, [onPlaceLost]);
 
   const isPartial = layout?.isPartial === true;
   const isScroll = layout?.geometry.mode === 'scroll';
   const pagesPerSpread = layout?.geometry.pagesPerSpread ?? 1;
   const pageCount = layout?.pages.length ?? 0;
-  const currentPage = layout ? pageAt(layout.pages, place.blockIndex, place.offset) : 0;
+  const pageOf = useCallback(
+    ({ blockIndex, offset }: Place) => (layout ? pageAt(layout.pages, blockIndex, offset) : 0), [layout],
+  );
+  const currentPage = pageOf(place);
   const spread = Math.floor(currentPage / pagesPerSpread);
   const spreadCount = Math.ceil(pageCount / pagesPerSpread);
-  const placeBlock = blocks[place.blockIndex];
-  const pdfPage = placeBlock ? sourcePageAt(placeBlock, place.offset) : null;
+  const firstShown = spread * pagesPerSpread;
+  const lastShown = Math.min(pageCount, firstShown + pagesPerSpread) - 1;
 
   const moveTo = useCallback((next: Place) => {
     const block = blocks[next.blockIndex];
@@ -129,6 +147,15 @@ export const Reader = memo(function Reader({
     if (first) moveTo({ blockIndex: first.blockIndex, offset: firstTextOffset(blocks, first) });
   }, [blocks, layout, moveTo, pagesPerSpread]);
 
+  // Moving the scrolling view from outside needs a new start.
+  const [ownJumps, setOwnJumps] = useState(0);
+  const jumpToStop = (stop: number) => {
+    clear();
+    onLeave();
+    land(stop);
+    if (isScroll) setOwnJumps((count) => count + 1);
+  };
+
   const area = useMemo(
     () => ({ width: layout?.geometry.contentWidth ?? 0, height: layout?.geometry.contentHeight ?? 0 }), [layout],
   );
@@ -141,10 +168,13 @@ export const Reader = memo(function Reader({
 
   // A new layout gets new page elements, so an open menu would point at nothing.
   useLayoutEffect(() => clear(), [layout, clear]);
+  useEffect(() => { if (layout && stageSize) onLayout(layout, stageSize); }, [layout, stageSize, onLayout]);
 
-  function focusStage() {
-    stage.current?.focus({ preventScroll: true });
-  }
+  const focusStage = useCallback(() => stage.current?.focus({ preventScroll: true }), []);
+  const done = useCallback(() => {
+    clear();
+    focusStage();
+  }, [clear, focusStage]);
 
   // The browser drops the focus to the page when its element goes away, for example a link on
   // a page that was laid out again. Then the arrow keys would stop turning pages.
@@ -155,6 +185,20 @@ export const Reader = memo(function Reader({
     focusStage();
   });
 
+  const greeted = useRef<Found | null>(null);
+  const foundTimer = useRef(0);
+  useEffect(() => {
+    if (!found || !layout || !isActive || greeted.current === found) return;
+    greeted.current = found;
+    paintRanges('reader-found', stage.current, found.ranges);
+    window.clearTimeout(foundTimer.current);
+    foundTimer.current = window.setTimeout(() => paintRanges('reader-found', null, null), foundMs);
+  }, [found, layout, isActive]);
+  useEffect(() => () => {
+    window.clearTimeout(foundTimer.current);
+    paintRanges('reader-found', null, null);
+  }, []);
+
   function go(direction: 1 | -1) {
     if (menu) clear();
     if (isScroll) scrolling.current?.scrollByScreen(direction);
@@ -162,24 +206,9 @@ export const Reader = memo(function Reader({
   }
 
   function goToEnd(end: 'first' | 'last') {
+    onLeave();
     if (isScroll) scrolling.current?.scrollToEnd(end);
     else land(end === 'first' ? 0 : spreadCount - 1);
-  }
-
-  function closePanel() {
-    if (!panel) return;
-    const button = panelButtons.current[panel];
-    setPanel(null);
-    button?.focus();
-  }
-
-  function onEscape() {
-    if (menu || isKeyboardMode) {
-      clear();
-      focusStage();
-    } else if (!turns.current?.cancel()) {
-      closePanel();
-    }
   }
 
   /** Returns true when the key moved the reader. */
@@ -194,58 +223,43 @@ export const Reader = memo(function Reader({
     return true;
   }
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+  /** Returns true when the key was for the book. */
+  function takeKey(pressed: BookKey) {
+    if (pressed.isOnStage && onKey(pressed)) return true;
+    // A page must never turn under a selection.
+    if (menu !== null || pressed.shiftKey || window.getSelection()?.isCollapsed === false) return false;
+    return onMoveKey(pressed.key, pressed.isOnStage);
+  }
+
+  /** The first pages of a long book have an end of their own, which is not where these keys lead. */
+  function isTooEarly({ key }: BookKey) {
+    if (layoutState === 'error') return false;
+    if (!layout) return true;
+    if (key === 'Enter') return turns.current?.isTurning() ?? false;
+    if (!isPartial || menu || isKeyboardMode) return false;
+    if (key === 'Home' || key === 'End') return true;
+    const direction = key === 'ArrowRight' || key === 'PageDown' ? 1 : key === 'ArrowLeft' || key === 'PageUp' ? -1 : null;
+    return direction !== null && turns.current?.canTurn(direction) === false;
+  }
+  const { hold, wake, forget } = useHeldKeys({ isTooEarly, take: takeKey });
+  useEffect(wake, [layout, layoutState, wake]);
+  useEffect(() => { if (!isActive) forget(); }, [isActive, forget]);
+
+  function handleKey(event: KeyboardEvent) {
     const target = event.target as HTMLElement;
-    const isOnStage = target === stage.current;
     if (event.key === 'Escape') {
-      onEscape();
-      event.preventDefault();
-      return;
+      if (forget()) return true;
+      if (!menu && !isKeyboardMode) return turns.current?.cancel() ?? false;
+      done();
+      return true;
     }
-    if (isOnStage && onKey(event)) {
-      event.preventDefault();
-      return;
-    }
-    // A page must never turn under a selection, and radio buttons need the arrow keys.
-    const isSelecting = menu !== null || event.shiftKey || window.getSelection()?.isCollapsed === false;
-    if (isSelecting || target.closest('input, .reflow-menu')) return;
-    if (onMoveKey(event.key, isOnStage)) event.preventDefault();
+    // Sliders and radio buttons need the arrow keys, and a button needs Enter.
+    if (target.closest('input, textarea, .reflow-menu')) return false;
+    const pressed = { key: event.key, shiftKey: event.shiftKey, isOnStage: target === stage.current };
+    const isForPages = moveKeys.has(event.key) || (event.key === 'Enter' && pressed.isOnStage);
+    return (isForPages && hold(pressed)) || takeKey(pressed);
   }
-
-  const isSaving = useRef(false);
-
-  async function addHighlight(locator: Locator) {
-    if (isSaving.current) return;
-    if (placed.some(({ ranges }) => ranges && sameRanges(ranges, locator.ranges))) {
-      setMessage({ text: 'This text is already highlighted.', kind: 'brief' });
-    } else {
-      isSaving.current = true;
-      const problem = await onHighlight(locator);
-      isSaving.current = false;
-      // The selection stays, so that the reader can try again.
-      if (problem) return setMessage({ text: problem, kind: 'problem' });
-      setMessage({ text: 'Highlighted.', kind: 'quiet' });
-    }
-    clear();
-    focusStage();
-  }
-
-  async function removeHighlight(id: string) {
-    const problem = await onRemove(id);
-    setMessage(problem ? { text: problem, kind: 'problem' } : { text: 'Highlight removed.', kind: 'quiet' });
-  }
-
-  async function copy(ranges: readonly TextRange[]) {
-    try {
-      await navigator.clipboard.writeText(copiedText(text, ranges));
-      setMessage({ text: 'Copied.', kind: 'brief' });
-      clear();
-      focusStage();
-    } catch {
-      setMessage({ text: 'The browser blocked copying. Use its own copy command instead.', kind: 'problem' });
-    }
-  }
+  useImperativeHandle(ref, () => ({ onKey: handleKey, focus: focusStage }));
 
   // Lines that continue on the next page would otherwise be copied as separate paragraphs.
   function onCopy(event: ClipboardEvent<HTMLDivElement>) {
@@ -257,153 +271,92 @@ export const Reader = memo(function Reader({
     event.preventDefault();
   }
 
-  function goToHighlight({ ranges, pageIndex }: PlacedHighlight) {
-    const first = ranges?.[0];
-    if (!ranges && pageIndex !== null) onOriginal(pageIndex, false);
-    if (first) jumpTo(first.blockId, first.start);
-  }
+  const placeBlock = blocks[place.blockIndex];
+  const pdfPage = placeBlock ? sourcePageAt(placeBlock, place.offset) : null;
+  const lastScrolled = Math.max(scrolled?.lastBlock ?? 0, place.blockIndex);
+  const pdfPages = useMemo(() => {
+    const fragments = !layout ? []
+      : isScroll ? Array.from({ length: lastScrolled - place.blockIndex + 1 }, (_, index) => (
+        { blockIndex: place.blockIndex + index, start: index === 0 ? place.offset : 0, end: Infinity }))
+        : layout.pages.slice(firstShown, lastShown + 1).flatMap(({ fragments: shown }) => shown);
+    return sourcePagesOf(blocks, fragments) ?? (pdfPage === null ? [] : [pdfPage]);
+  }, [layout, isScroll, lastScrolled, place, firstShown, lastShown, blocks, pdfPage]);
 
-  function jumpTo(blockId: string, offset: number) {
-    const blockIndex = indexById.get(blockId);
-    if (blockIndex === undefined) return;
-    moveTo({ blockIndex, offset });
-    setJumps((count) => count + 1);
-    setPanel(null);
-    focusStage();
-  }
+  const shownKey = JSON.stringify({ pdfPages } satisfies ShownText);
+  useEffect(() => { if (layout) onShown(JSON.parse(shownKey) as ShownText); }, [shownKey, layout, onShown]);
 
-  const firstShown = spread * pagesPerSpread + 1;
-  const lastShown = Math.min(pageCount, (spread + 1) * pagesPerSpread);
-  const end = soFar ? ' so far' : '';
-  const pageStatus = `${firstShown === lastShown ? `Page ${firstShown}` : `Pages ${firstShown}–${lastShown}`} of ${pageCount}${end}`;
-  const shownPages = isScroll
-    ? null : sourcePagesOf(blocks, layout?.pages.slice(firstShown - 1, lastShown).flatMap(({ fragments }) => fragments) ?? []);
-  const pdfPages = shownPages ?? (pdfPage === null ? [] : [pdfPage]);
-  const share = isScroll
-    ? scrollShare ?? place.blockIndex / Math.max(1, blocks.length - 1)
-    : isPartial ? place.blockIndex / blocks.length : lastShown / Math.max(1, pageCount);
+  const chapterStarts = useMemo(() => chapters.flatMap(({ title, level, startBlockId }) => {
+    const blockIndex = indexById.get(startBlockId);
+    return blockIndex === undefined ? [] : [{ title, level, stop: Math.floor(pageOf({ blockIndex, offset: 0 }) / pagesPerSpread) }];
+  }), [chapters, indexById, pageOf, pagesPerSpread]);
+  const outermost = Math.min(...chapterStarts.map(({ level }) => level));
+
+  const describe = (stop: number): ReturnType<Stops['describe']> => ({
+    page: isScroll ? texts.share(spreadCount > 1 ? stop / (spreadCount - 1) : 1, isPart)
+      : texts.pageOf(stop * pagesPerSpread + 1, Math.min(pageCount, (stop + 1) * pagesPerSpread), pageCount, isPart),
+    chapter: chapterStarts.filter((chapter) => chapter.stop <= stop).at(-1)?.title ?? null,
+  });
+
+  const share = isScroll ? scrolled?.share ?? place.blockIndex / Math.max(1, blocks.length - 1) : (lastShown + 1) / Math.max(1, pageCount);
+  const isReady = layout !== null && !isPartial;
+  const isWaiting = !isReady || layoutState === 'slow';
+  const status = isWaiting ? texts.laidOutPart
+    : [isScroll ? texts.share(share, isPart) : texts.pageOf(firstShown + 1, lastShown + 1, pageCount, isPart), ...(pdfPages.length > 0 ? [texts.pdf(pdfPages)] : [])].join(' · ');
   const isAtStart = !layout || (isScroll ? share <= 0 : spread === 0);
   const isAtEnd = !layout || (isScroll ? share >= 1 : spread >= spreadCount - 1);
 
-  const panelButton = (name: PanelName, label: string) => (
-    <button
-      type="button" aria-expanded={panel === name}
-      ref={(element) => { panelButtons.current[name] = element; }}
-      onClick={() => setPanel((open) => (open === name ? null : name))}
-    >
-      {label}
-    </button>
-  );
+  const beforePlace = useMemo(() => {
+    const range = before && resolvePosition(text, before)?.range;
+    const blockIndex = range ? indexById.get(range.blockId) : undefined;
+    return range && blockIndex !== undefined ? { blockIndex, offset: range.start } : null;
+  }, [before, text, indexById]);
+  const beforePage = beforePlace && pageOf(beforePlace);
+  const goBack = isReady && beforePage !== null && (beforePage < firstShown || beforePage > lastShown)
+    ? { label: isScroll ? texts.backToPlace : texts.backTo(beforePage + 1), go: () => { onReturn(); focusStage(); } } : null;
+
+  const actions = menu && menuFor(menu, done);
 
   return (
-    <div
-      className="reflow-reader" data-tone={settings.tone}
-      onKeyDown={onKeyDown} onFocus={(event) => { lastFocused.current = event.target; }}
-    >
-      <header className="reflow-bar">
-        <h3 title={title}>{title}</h3>
-        <div className="reflow-buttons">
-          {chapters.length > 0 && panelButton('chapters', 'Chapters')}
-          {panelButton('text', 'Text')}
-          {panelButton('highlights', placed.length > 0 ? `Highlights (${placed.length})` : 'Highlights')}
-          {panelButton('about', warningCount > 0 ? `Check text (${warningCount})` : 'About')}
-          <button type="button" aria-label="View original page" onClick={() => onOriginal(pdfPage ?? 0, false)}>Original</button>
-        </div>
-      </header>
-
-      {panel === 'chapters' && (
-        <Panel title="Chapters" onClose={closePanel}>
-          <ChapterList chapters={chapters} soFar={soFar} onGoTo={(id) => jumpTo(id, 0)} />
-        </Panel>
-      )}
-      {panel === 'text' && (
-        <Panel title="Text and layout" onClose={closePanel}>
-          <TextSettings
-            settings={settings} onChange={onSettings} prefersReducedMotion={prefersReducedMotion}
-            hasForcedColors={hasForcedColors} roomForTwo={canShowTwoPages(stageSize?.width ?? 0, settings.size)}
-          />
-        </Panel>
-      )}
-      {panel === 'highlights' && (
-        <Panel title="Highlights" onClose={closePanel}>
-          <HighlightList highlights={placed} soFar={soFar} isStored={isStored} onGoTo={goToHighlight} onRemove={(id) => { void removeHighlight(id); }} />
-        </Panel>
-      )}
-      {panel === 'about' && (
-        <Panel title="About this text" onClose={closePanel}>
-          <CoverageNotes notes={notes} summary={plainSummary(text, soFar !== null)} soFar={soFar} advice={advice} />
-        </Panel>
-      )}
-
+    <div className="reader-surface" hidden={!isActive} onFocus={(event) => { lastFocused.current = event.target; }}>
       <div
-        ref={stage} className="reflow-stage" data-view-focus={isActive || undefined} tabIndex={0} role="group"
-        aria-label="Book text" aria-describedby="reflow-keys"
+        ref={stage} className="reflow-stage" data-view-focus={isActive || undefined}
+        data-texture={settings.texture || undefined} tabIndex={0} role="group" aria-label={texts.bookText} aria-describedby="reflow-keys"
         style={layout ? typography(layout.settings, layout.geometry) as CSSProperties : undefined}
-        onCopy={onCopy} onPointerDown={() => setPanel(null)}
+        onCopy={onCopy}
       >
         <FactsContext value={facts}>
           <SourceContext value={source}>
             {layout && pageCount > 0 && (isScroll ? (
               <ScrollView
-                key={`${layout.id}:${jumps}:${outerJumps}`} ref={scrolling} layout={layout} place={place} renderPage={renderPage}
-                onPlace={(next, nextShare) => { moveTo(next); setScrollShare(nextShare); }}
+                key={`${layout.id}:${ownJumps}:${jumps}`} ref={scrolling} layout={layout} place={place} renderPage={renderPage}
+                onPlace={moveTo} onShown={setScrolled} onTap={onTap}
               />
             ) : (
               <PagedView
                 key={layout.id} ref={turns} layout={layout} spread={spread} renderPage={renderPage}
-                animate={settings.animate && !prefersReducedMotion} onLand={land}
+                style={prefersReducedMotion ? 'none' : settings.turn} speed={settings.turnSpeed}
+                onLand={land} onTap={onTap} onRest={wake} onTurn={() => { if (settings.turnSound) playTurn(settings.turnSpeed); }}
               />
             ))}
           </SourceContext>
         </FactsContext>
-        {layout && pageCount === 0 && (
-          <p className="reflow-empty">No text was found in this PDF. Use “Original” to see its pages.</p>
-        )}
-        {layoutState === 'error' && (
-          <p className="reflow-empty" role="alert">The pages could not be laid out. Try another text size.</p>
-        )}
+        {layout && pageCount === 0 && <p className="reflow-empty">{texts.noText}</p>}
+        {layoutState === 'error' && <p className="reflow-empty" role="alert">{texts.layoutFailed}</p>}
       </div>
 
-      {menu && (
-        <SelectionMenu
-          ref={menuElement} menu={menu} stage={stage}
-          onHighlight={(locator) => { void addHighlight(locator); }}
-          onCopy={(ranges) => { void copy(ranges); }}
-          onRemove={(id) => { void removeHighlight(id); clear(); focusStage(); }}
-          rangesOf={(id) => placed.find((highlight) => highlight.id === id)?.ranges ?? []}
-        />
-      )}
+      {menu && actions && <SelectionMenu ref={menuElement} place={menu.place} actions={actions} />}
 
-      <footer className="reflow-footer">
-        <ActionButton disabled={isAtStart} onClick={() => go(-1)}>
-          <span aria-hidden="true">←</span> {isScroll ? 'Back' : 'Previous'}
-        </ActionButton>
-        <div className="reflow-progress">
-          <p role="status">
-            {!layout || isPartial || layoutState === 'slow' ? 'Laying out pages…' : (
-              <>
-                {isScroll ? `${Math.round(share * 100)}% of the text${end}` : pageStatus}
-                {pdfPages.length > 0 && <span className="reflow-pdf-page"><span> · </span>PDF {formatPages(pdfPages)}</span>}
-              </>
-            )}
-          </p>
-          <span className="reflow-track" aria-hidden="true"><span style={{ inlineSize: `${share * 100}%` }} /></span>
-        </div>
-        <ActionButton disabled={isAtEnd} onClick={() => go(1)}>
-          {isScroll ? 'Forward' : 'Next'} <span aria-hidden="true">→</span>
-        </ActionButton>
-      </footer>
+      <ReaderProgress
+        stops={isReady && pageCount > 0 ? {
+          count: spreadCount, current: spread, describe,
+          chapters: [...new Set(chapterStarts.filter(({ level }) => level === outermost).map(({ stop }) => stop))],
+        } : null}
+        status={status} isScroll={isScroll} isAtStart={isAtStart} isAtEnd={isAtEnd} goBack={goBack}
+        onTurn={go} onStop={jumpToStop}
+      />
       <p id="reflow-keys" className="reflow-keys" data-active={isKeyboardMode || undefined}>
-        {isKeyboardMode
-          ? 'Arrow keys choose a word. Hold Shift to select more. Enter opens the menu, Escape stops.'
-          : `Arrow keys ${isScroll ? 'move through the text' : 'turn pages'}. Enter starts selecting text.`}
+        {isKeyboardMode ? texts.selectingKeys : isScroll ? texts.scrollKeys : texts.keys}
       </p>
-      <div className="reflow-toast" data-kind={message?.kind ?? 'quiet'}>
-        <p role="status" className="reflow-message">{message?.text}</p>
-        {message?.kind === 'problem' && (
-          <button type="button" className="reflow-link" onClick={() => { setMessage(null); focusStage(); }}>Dismiss</button>
-        )}
-      </div>
       <div ref={measureHost} className="reflow-measure-host" aria-hidden="true" />
     </div>
   );

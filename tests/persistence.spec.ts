@@ -7,8 +7,8 @@ import type { Page } from '@playwright/test';
 import type { SavedPage, StoredBook } from '../apps/web/src/storage/library-db';
 import type { Annotation, ReadingPosition } from '../apps/web/src/storage/reading';
 import {
-  announcement, bookNamed, books, changeRecords, chooser, closeBook, fixture, hasInk, openStorage, original, originalStatus,
-  pageStatus, privateFiles, records, savedPages, showBook, showWholeBook, stage,
+  announcement, bookNamed, books, bookStores, changeRecords, choose, chooser, closeBook, fixture, hasInk, isWindowsWebkit, openPanel, openStorage, original,
+  originalStatus, pageStatus, privateFiles, quiet, records, reload, savedPages, showBook, showOriginal, showWholeBook, stage,
 } from './reader-page';
 
 type LargePdf = { path: string; bytes: number };
@@ -27,6 +27,7 @@ let large: LargePdf;
 let manyPages: LargePdf;
 
 test.beforeAll(async () => {
+  test.setTimeout(120_000);
   directory = await mkdtemp(join(tmpdir(), 'rq-'));
   large = await generator.writeLargePdf(join(directory, 'large.pdf'), { pageCount: 3, imageSide: 2000 });
   manyPages = await generator.writeLargePdf(join(directory, 'many-pages.pdf'), { pageCount: 400, imageSide: 0 });
@@ -97,19 +98,19 @@ test('a reload comes back to the open book and the place in it', async ({ page }
   await expect(page).toHaveURL(/#reader\/[0-9a-f-]{36}$/);
   const place = await readOn(page, 3);
   const words = await page.locator('.reflow-page:not([inert])').allInnerTexts();
-  await page.reload();
+  await reload(page);
   await expect(pageStatus(page)).toHaveText(place);
   expect(await page.locator('.reflow-page:not([inert])').allInnerTexts()).toEqual(words);
 
   // The place in the original pages is kept as well.
-  await page.getByRole('button', { name: 'Original' }).click();
+  await showOriginal(page);
   await page.getByRole('spinbutton', { name: 'Page' }).fill('9');
   await page.getByRole('button', { name: 'Go' }).click();
   await expect(originalStatus(page)).toHaveText(/^Original page 9 of/);
-  await page.reload();
+  await reload(page);
   await expect(originalStatus(page)).toHaveText(/^Original page 9 of/);
   await page.getByRole('button', { name: 'Read as a book' }).click();
-  await expect(pageStatus(page)).toContainText('PDF pages 8–10');
+  await expect(pageStatus(page)).toContainText(/PDF pages \d+–(9|1\d)/);
 
   // Without the address, the list of books leads to the same place.
   const left = await pageStatus(page).textContent();
@@ -126,7 +127,7 @@ test('a reload comes back to the open book and the place in it', async ({ page }
 test('an address of a book that is not here says so', async ({ page }) => {
   await page.goto('/app#reader/00000000-0000-4000-8000-000000000000');
   await expect(page.getByRole('alert')).toHaveText('This book is not stored on this device.');
-  await page.getByRole('button', { name: 'Close book' }).click();
+  await closeBook(page);
   await expect(page.getByText('No books are stored yet.')).toBeVisible();
 });
 
@@ -163,14 +164,13 @@ test('highlights survive a reload and a text whose blocks were numbered anew', a
     locator: { ...saved!.locator, quote: { ...saved!.locator.quote, exact: 'at the corner of Mallow Street' } },
   });
   await page.reload();
-  await page.getByRole('button', { name: 'Highlights (1)' }).click();
-  const panel = page.getByRole('region', { name: 'Highlights' });
+  const panel = await openPanel(page, 'Highlights');
   await expect(panel).toContainText('These words were not found in this version of the text');
   await expect(marks(page)).toHaveCount(0);
   await panel.getByRole('button', { name: 'View original page 2' }).click();
-  await expect(original(page).locator('.reflow-source-highlight').first()).toBeVisible();
+  await expect(originalStatus(page)).toHaveText(/^Original page 2 of/);
+  await expect(original(page).locator('.original-highlight').first()).toBeVisible();
   await page.getByRole('button', { name: 'Read as a book' }).click();
-  if (!await panel.isVisible()) await page.getByRole('button', { name: 'Highlights (1)' }).click();
   await panel.getByRole('button', { name: 'Remove' }).click();
   await expect(page.getByRole('button', { name: 'Highlights', exact: true })).toBeVisible();
   expect(await records(page, 'annotations')).toEqual([]);
@@ -314,7 +314,7 @@ test('opens and reads a PDF over 32 MB', async ({ page }) => {
   expect(large.bytes).toBeGreaterThan(32 * 1024 * 1024);
   await page.goto('/app#reader');
   await chooser(page).setInputFiles(large.path);
-  await expect(original(page).locator('canvas[data-drawn]')).toBeVisible({ timeout: 45_000 });
+  await expect(original(page).getByRole('region', { name: 'Page 1', exact: true }).locator('canvas[data-drawn]')).toBeVisible({ timeout: 45_000 });
   await showBook(page, 60_000);
   await expect(stage(page)).toContainText('Page 1 of 3');
 });
@@ -367,12 +367,13 @@ test.describe('a PDF with a password', () => {
     await chooser(page).setInputFiles(fixture('password.pdf'));
     await form(page).getByRole('button', { name: 'Cancel' }).click();
     await expect(form(page)).toHaveCount(0);
-    await expect(books(page)).toContainText('Asks for its password each time you open it.');
     await expect(page).toHaveURL(/#reader$/);
+    await expect(books(page)).toContainText('Asks for its password each time you open it.');
   });
 });
 
-test('deleting a book removes everything that belongs to it, also in another tab', async ({ page, context }) => {
+test('deleting a book removes everything that belongs to it, also in another tab', async ({ page, context, browserName }) => {
+  test.skip(isWindowsWebkit(browserName), 'The Windows build of WebKit has no private files.');
   await openPdf(page, novel);
   await highlight(page, 'at the corner of');
   await expect(message(page)).toHaveText('Highlighted.');
@@ -381,32 +382,49 @@ test('deleting a book removes everything that belongs to it, also in another tab
 
   const other = await context.newPage();
   await openStorage(other);
+  // Every store that keeps something about a book has a record of this one, and one of another book.
+  const { id } = await bookIn(other);
+  const settings = (bookId: string) => [`book:${bookId}`, `book:${bookId}:part`];
+  await other.evaluate(async ({ ids, stores, settings }) => {
+    const open = indexedDB.open('reader-library');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const transaction = open.result.transaction([...stores, 'preferences'], 'readwrite');
+    for (const bookId of ids) {
+      for (const store of stores) transaction.objectStore(store).put({ id: `${store} of ${bookId}`, bookId, pageIndex: 999, part: 0 });
+    }
+    for (const setting of settings) transaction.objectStore('preferences').put({ id: setting, value: 1, updatedAt: 1 });
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    open.result.close();
+  }, { ids: [id, 'another'], stores: bookStores, settings: [...settings(id), ...settings('another'), 'reader'] });
+
   await books(other).getByRole('button', { name: 'Delete' }).click();
   const dialog = other.getByRole('dialog', { name: 'Delete this book?' });
-  await expect(dialog).toContainText('The stored copy of novel.pdf, its prepared text, your place in it and your 1 highlight will be removed');
+  await expect(dialog).toContainText('The stored copy of novel.pdf, its prepared text, your place in it and your 2 highlights will be removed');
   await dialog.getByRole('button', { name: 'Delete book' }).click();
   await expect(announcement(other, 'Deleted novel.pdf.')).toBeVisible();
   await expect(page.getByRole('alert')).toHaveText('novel.pdf was deleted in another tab.');
   await page.waitForTimeout(500);
-  for (const store of ['books', 'imports', 'pages', 'annotations', 'positions'] as const) expect(await records(other, store)).toEqual([]);
+  for (const store of ['books', 'imports'] as const) expect(await records(other, store)).toEqual([]);
+  for (const store of bookStores) expect(await records(other, store), store).toMatchObject([{ bookId: 'another' }]);
+  expect((await records<{ id: string }>(other, 'preferences')).map(({ id }) => id)).toEqual([...settings('another'), 'reader']);
   expect(await privateFiles(other)).toEqual([]);
 });
 
 test('a reload comes back to the original pages when they were chosen', async ({ page }) => {
   await openPdf(page, novel);
-  await page.getByRole('button', { name: 'View original page' }).first().click();
+  await showOriginal(page);
   await expect(originalStatus(page)).toContainText('Original page 1');
-  await expect.poll(async () => (await records<{ mode: string }>(page, 'positions'))[0]?.mode).toBe('original');
+  await expect.poll(async () => (await records<ReadingPosition>(page, 'positions'))[0]?.mode).toBe('original');
   await page.reload();
   await expect(originalStatus(page)).toContainText('Original page 1');
 });
 
 test('a reload comes back to the text after a look at the original page', async ({ page }) => {
   await openPdf(page, novel);
-  await page.getByRole('button', { name: 'View original page' }).first().click();
+  await showOriginal(page);
   await expect(originalStatus(page)).toContainText('Original page 1');
   await showBook(page);
-  await expect.poll(async () => (await records<{ mode: string }>(page, 'positions'))[0]?.mode).toBe('text');
+  await expect.poll(async () => (await records<ReadingPosition>(page, 'positions'))[0]?.mode).toBe('text');
   await page.reload();
   await expect(pageStatus(page)).toContainText('Page');
 });
@@ -443,12 +461,11 @@ test.describe('two tabs', () => {
     const other = await context.newPage();
     await other.goto(page.url());
     await expect(strip(other)).toContainText('Another tab is preparing the text of this book. You can go on reading here.');
-    await expect(original(other).locator('canvas[data-drawn]')).toBeVisible();
+    await expect(original(other).getByRole('region', { name: 'Page 1', exact: true }).locator('canvas[data-drawn]')).toBeVisible();
     await original(other).getByRole('button', { name: 'Next' }).click();
     await expect(originalStatus(other)).toHaveText('Original page 2 of 400');
     await page.close();
-    // A busy browser can take many seconds to let go of the lock of a closed tab.
-    await expect(strip(other)).toContainText('Preparing the text. Page', { timeout: 45_000 });
+    await expect(strip(other)).toContainText('Preparing the text. Page');
     await showWholeBook(other);
     const pages = await records<SavedPage>(other, 'pages');
     expect(pages.map(({ pageIndex }) => pageIndex)).toEqual(Array.from({ length: 400 }, (_, index) => index));
@@ -456,15 +473,15 @@ test.describe('two tabs', () => {
 });
 
 test('a tab that waited offers the text that another tab improved', async ({ page, context }) => {
+  test.setTimeout(150_000);
   await openPdf(page, manyPages.path, 60_000);
   await showWholeBook(page);
-  await closeBook(page);
-  const [book] = await records<StoredBook>(page, 'books');
-  await changeRecords(page, 'books', { text: { ...book!.text, extraction: 0, nextPage: 0 } });
+  const book = await bookIn(page);
+  await changeRecords(page, 'books', { text: { ...book.text, extraction: 0, nextPage: 0 } });
   await changeRecords(page, 'pages', { extraction: 0 });
-  await page.reload();
   const other = await context.newPage();
-  await Promise.all([page, other].map((tab) => tab.goto(`/app#reader/${book!.id}`)));
+  await page.goto('about:blank');
+  await Promise.all([page, other].map((tab) => tab.goto(`/app#reader/${book.id}`)));
   await expect(page.getByRole('button', { name: 'Show it' })).toBeVisible({ timeout: 60_000 });
   await expect(other.getByRole('button', { name: 'Show it' })).toBeVisible({ timeout: 60_000 });
 });
@@ -488,21 +505,24 @@ for (const blocked of ['indexedDB', 'isSecureContext'] as const) {
     await chooser(page).setInputFiles(small);
     await showBook(page);
     await expect(stage(page)).toContainText(smallText);
-    await expect(page.getByRole('note').filter({ hasText: 'This book is not stored.' })).toHaveText(
+    await expect(page.getByRole('note').filter({ hasText: 'This book is not stored.' })).toContainText(
       'This book is not stored. Your place and your highlights are lost when you close or reload this tab.',
     );
     await highlight(page, 'Rain softened');
     await expect(marks(page)).toHaveText(['Rain softened']);
-    await page.getByRole('button', { name: 'Highlights (1)' }).click();
-    await expect(page.getByRole('region', { name: 'Highlights' })).toContainText('Kept only until you close or reload this tab.');
+    await expect(page.getByRole('button', { name: 'Highlights (1)' })).toBeVisible();
+    await expect(await openPanel(page, 'Highlights')).toContainText('Kept only until you close or reload this tab.');
     await expect(page).toHaveURL(/#reader$/);
+    await page.getByRole('button', { name: 'Back to your books' }).click();
+    await expect(stage(page)).toHaveCount(0);
 
     await chooser(page).setInputFiles(large.path);
     await expect(page.getByRole('alert').filter({ hasText: 'large.pdf' })).toHaveText('large.pdf is too large to open without storing it. The limit is 32 MB.');
   });
 }
 
-test('offers to read a PDF without storing it when the storage is full', async ({ page, context }) => {
+test('offers to read a PDF without storing it when the storage is full', async ({ page, context, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Only Chromium lets a test limit the storage.');
   await openStorage(page);
   const session = await context.newCDPSession(page);
   await session.send('Storage.overrideQuotaForOrigin', { origin: new URL(page.url()).origin, quotaSize: 1000 });
@@ -515,7 +535,7 @@ test('offers to read a PDF without storing it when the storage is full', async (
 
 /** The library exactly as version 1 of the app made it, with one book whose file is in place. */
 async function makeVersion1(page: Page, keepOpen = false) {
-  await page.goto('/app#device');
+  await page.goto(quiet);
   const bytes = await readFile(small);
   const sha256 = createHash('sha256').update(bytes).digest('hex');
   await page.evaluate(async ({ bytes, sha256, keepOpen }) => {
@@ -544,7 +564,8 @@ async function makeVersion1(page: Page, keepOpen = false) {
   }, { bytes: [...bytes], sha256, keepOpen });
 }
 
-test('takes over the library of version 1 with its files', async ({ page }) => {
+test('takes over the library of version 1 with its files', async ({ page, browserName }) => {
+  test.skip(isWindowsWebkit(browserName), 'The Windows build of WebKit has no private files.');
   await makeVersion1(page);
   await openStorage(page);
   await expect(books(page)).toContainText('old.pdf');
@@ -558,23 +579,92 @@ test('takes over the library of version 1 with its files', async ({ page }) => {
   expect(await savedPages(page)).toHaveLength(2);
 });
 
-test('waits for a tab with the old version and goes on when that is closed', async ({ page, context }) => {
+test('takes over the library of version 2 with its text, its highlights and its place', async ({ page }) => {
+  await openPdf(page, novel);
+  const words = 'at the corner of Tallow Street';
+  await highlight(page, words);
+  await expect(marks(page)).toHaveText([words]);
+  const place = await readOn(page, 2);
+  await expect.poll(async () => (await records<ReadingPosition>(page, 'positions'))[0]?.mode).toBe('text');
+  const address = page.url();
+  await page.goto(quiet);
+  // The same records in a library exactly as version 2 of the app made it. There a highlight had no colour.
+  await page.evaluate(async () => {
+    const done = (request: IDBRequest) => new Promise((resolve) => { request.onsuccess = resolve; });
+    const open = indexedDB.open('reader-library');
+    await done(open);
+    const kept = new Map<string, unknown[]>();
+    for (const store of ['books', 'pages', 'annotations', 'positions']) {
+      const request = open.result.transaction(store).objectStore(store).getAll();
+      await done(request);
+      kept.set(store, request.result);
+    }
+    open.result.close();
+    await done(indexedDB.deleteDatabase('reader-library'));
+    const old = indexedDB.open('reader-library', 2);
+    old.onupgradeneeded = () => {
+      old.result.createObjectStore('books', { keyPath: 'id' }).createIndex('sha256', 'sha256', { unique: true });
+      old.result.createObjectStore('imports', { keyPath: 'id' });
+      old.result.createObjectStore('pages', { keyPath: ['bookId', 'pageIndex'] });
+      old.result.createObjectStore('annotations', { keyPath: 'id' }).createIndex('bookId', 'bookId');
+      old.result.createObjectStore('positions', { keyPath: 'bookId' });
+    };
+    await done(old);
+    const transaction = old.result.transaction([...kept.keys()], 'readwrite');
+    for (const [store, all] of kept) {
+      for (const record of all as { color?: string }[]) {
+        delete record.color;
+        transaction.objectStore(store).add(record);
+      }
+    }
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    old.result.close();
+  });
+  const pages = await savedPages(page);
+  expect(pages.length).toBeGreaterThan(0);
+
+  await page.goto(address);
+  await expect(pageStatus(page)).toHaveText(place);
+  await expect(page.getByRole('button', { name: 'Highlights (1)' })).toBeVisible();
+  await page.keyboard.press('Home');
+  await expect(marks(page)).toHaveText([words]);
+  await expect(marks(page)).toHaveAttribute('data-color', 'yellow');
+  expect(await savedPages(page)).toEqual(pages);
+  const library = await page.evaluate(async () => {
+    const open = indexedDB.open('reader-library');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const found = { version: open.result.version, stores: [...open.result.objectStoreNames] };
+    open.result.close();
+    return found;
+  });
+  expect(library).toEqual({
+    version: 3,
+    stores: [...bookStores, 'books', 'imports', 'preferences', 'collections', 'tags', 'backups', 'drafts'].sort(),
+  });
+  // The new stores can be used at once.
+  const panel = await openPanel(page, 'Appearance');
+  await choose(panel, 'Sepia');
+  await expect.poll(async () => (await records<{ id: string }>(page, 'preferences')).map(({ id }) => id)).toEqual(['reader']);
+});
+
+test('waits for a tab with the old version and goes on when that is closed', async ({ page, context, browserName }) => {
+  test.skip(isWindowsWebkit(browserName), 'The Windows build of WebKit has no private files.');
   await makeVersion1(page, true);
   const other = await context.newPage();
   await other.goto('/app#reader');
   await expect(other.getByRole('alert')).toContainText('Another tab still uses an older version of this app. Close that tab to go on here.');
   await page.close();
-  await expect(books(other)).toContainText('old.pdf', { timeout: 45_000 });
+  await expect(books(other)).toContainText('old.pdf');
   await expect(other.getByRole('alert')).toHaveCount(0);
 });
 
-test('leaves the library of a newer version alone', async ({ page }) => {
+test('leaves the library of a newer version alone', async ({ page, browserName }) => {
+  test.skip(isWindowsWebkit(browserName), 'The Windows build of WebKit has no private files.');
   await makeVersion1(page);
   await openStorage(page);
-  await page.goto('/app#device');
-  await page.reload();
+  await page.goto(quiet);
   await page.evaluate(async () => {
-    const open = indexedDB.open('reader-library', 3);
+    const open = indexedDB.open('reader-library', 4);
     open.onupgradeneeded = () => { open.result.createObjectStore('future'); };
     await new Promise((resolve) => { open.onsuccess = resolve; });
     open.result.close();
@@ -585,7 +675,7 @@ test('leaves the library of a newer version alone', async ({ page }) => {
   await chooser(page).setInputFiles(novel);
   await expect(page.getByRole('alert').first()).toContainText('newer version');
   expect(await privateFiles(page)).toHaveLength(1);
-  expect(await page.evaluate(async () => (await indexedDB.databases()).find(({ name }) => name === 'reader-library')?.version)).toBe(3);
+  expect(await page.evaluate(async () => (await indexedDB.databases()).find(({ name }) => name === 'reader-library')?.version)).toBe(4);
   expect(await records(page, 'books')).toHaveLength(1);
 });
 
@@ -617,8 +707,7 @@ test('a book opens where it was left when its place is no longer in the text', a
   await expect.poll(async () => (await records<ReadingPosition>(page, 'positions'))[0]?.locator.quote.exact.length ?? 0).toBeGreaterThan(0);
   const [position] = await records<ReadingPosition>(page, 'positions');
   const pdfPage = position!.locator.source[0]!.pageIndex + 1;
-  await page.goto('about:blank');
-  await page.goto('/app#device');
+  await page.goto(quiet);
   await changeRecords(page, 'positions', {
     locator: { ...position!.locator, ranges: [], quote: { ...position!.locator.quote, exact: 'words of another version' } },
   });

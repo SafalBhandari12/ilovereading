@@ -27,6 +27,30 @@ Proposed logical schema; engineering implementation may refine field names while
 | FeedbackDraft | id, user-entered text, createdAt, optional reviewed diagnostics, submit state; no automatic content attachment |
 Use DB indexes on fingerprint, lastOpened, title/author normalized, state, tag/collection associations, bookID for annotations and sessions. Search indexes derived and rebuildable; no network. Metadata edits must not modify source fingerprint. Deleting book cleans owned refs after transactions, retains shared assets only while referenced. No password or permanent remote credentials in DB.
 
+## Stores of version 3
+The database `reader-library` has version 3 since M4. That version prepares every planned store in one step, because each new version has to wait until all older tabs are closed. M5 to M8 only fill what is there. A later version of the database is refused and not touched.
+
+| Store | Key | Index | Record above | Filled in |
+|---|---|---|---|---|
+| books | id | sha256, unique | Book, FileAsset | M1 |
+| imports | id | | ProcessingJob of an import | M1 |
+| pages | bookId, pageIndex | | Pages of the PDF with their text, see [ADR 0010](adr/0010-stored-books-and-resumable-text.md) | M2 |
+| annotations | id | bookId | Annotation | M2 highlights, M5 notes and bookmarks |
+| positions | bookId | | ReadingPosition | M2 |
+| preferences | id | | Preferences (`reader`), BookPreferences (`book:<id>`) | M4 |
+| assets | id | bookId | Small files. In M4 only `text:<bookId>`, a copy of the finished text that is safe to delete | M4 |
+| details | bookId | | Book: what people change, such as title, author, status, collections and tags | M5 |
+| collections | id | | Collection | M5 |
+| tags | id | key, unique | Tag | M5 |
+| sessions | id | bookId | ReadingSession | M5 |
+| coverage | bookId | | ReadingCoverage | M5 |
+| corrections | id | bookId | Corrected text of a ContentBlock | M5 |
+| search | bookId, part | | Search index, can be built again | M6 |
+| backups | id | | BackupHistory | M7 |
+| drafts | id | | FeedbackDraft | M8 |
+
+Deleting a book clears its records in every store in one transaction, also in those that are still empty (`deleteBookData` in `storage/library-db.ts`). Whoever adds a store with something about a book adds it to `bookStores` there.
+
 ## Block format (illustrative JSON)
 ```json
 {

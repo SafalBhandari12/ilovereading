@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { build } from 'vite';
+import { closeBook } from './reader-page';
 
 const ready = (page: Page) => page.getByRole('status').filter({ hasText: /^Ready to use offline\./ });
 const problem = (page: Page) => page.getByText('Some files saved for offline use are missing or damaged.');
@@ -96,6 +97,7 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
     await page.getByRole('link', { name: 'Reader', exact: true }).click();
     await page.getByLabel('Open a PDF').setInputFiles({ name: 'private-cold-start.pdf', mimeType: 'application/pdf', buffer });
     await expect(page.getByRole('group', { name: 'Book text' })).toContainText('THE RIVER IS CALM', { timeout: 30_000 });
+    await closeBook(page);
     await page.getByRole('link', { name: 'Dictionary', exact: true }).click();
     await page.getByRole('searchbox').or(page.getByRole('textbox')).fill('rivers');
     await page.keyboard.press('Enter');

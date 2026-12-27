@@ -1,6 +1,7 @@
 import type { SourcePage } from '../document/model';
 import type { StoreKind } from './file-store';
-import { lazyDatabase, write } from './idb';
+import { lazyDatabase, result, write } from './idb';
+import { bookPreference } from './library-records';
 
 /** Why PDF.js could not open a stored file. The file itself matches its import. */
 export type BookProblem = 'password' | 'unreadable-pdf';
@@ -61,11 +62,11 @@ export type SavedPage = {
 
 export const noText: TextState = { extraction: 0, ocr: 0, nextPage: 0, savedPages: 0, failedPages: [] };
 
-/** All results of one book in the `pages` store. */
+/** All parts of one book in a store whose key is the book and a number. */
 export const pagesOf = (bookId: string) => IDBKeyRange.bound([bookId, 0], [bookId, Infinity]);
 
 export const libraryName = 'reader-library';
-export const libraryVersion = 2;
+export const libraryVersion = 3;
 
 /** What version 1 stored for a book, as far as it changes. */
 type BookV1 = Omit<StoredBook, 'problem' | 'text'> & {
@@ -99,6 +100,39 @@ export function upgradeLibrary(database: IDBDatabase, transaction: IDBTransactio
       cursor.continue();
     };
   }
+  if (oldVersion < 3) {
+    // Prepares every store that is planned, see docs/DATA_MODEL.md, so that no later step has to close the app in other tabs.
+    for (const [name, keyPath] of [
+      ['details', 'bookId'], ['collections', 'id'], ['coverage', 'bookId'], ['preferences', 'id'],
+      ['search', ['bookId', 'part']], ['backups', 'id'], ['drafts', 'id'],
+    ] as const) database.createObjectStore(name, { keyPath: keyPath as string | string[] });
+    database.createObjectStore('tags', { keyPath: 'id' }).createIndex('key', 'key', { unique: true });
+    for (const name of ['sessions', 'corrections', 'assets']) {
+      database.createObjectStore(name, { keyPath: 'id' }).createIndex('bookId', 'bookId');
+    }
+  }
+}
+
+/** Stores with something about one book, by how its records are found. Deleting a book clears all of them. */
+export const bookStores = {
+  byBook: ['positions', 'details', 'coverage'],
+  byPart: ['pages', 'search'],
+  byIndex: ['annotations', 'sessions', 'corrections', 'assets'],
+} as const;
+
+export const allBookStores: string[] = Object.values(bookStores).flat();
+
+export async function deleteBookData(transaction: IDBTransaction, bookId: string) {
+  for (const name of bookStores.byBook) transaction.objectStore(name).delete(bookId);
+  for (const name of bookStores.byPart) transaction.objectStore(name).delete(pagesOf(bookId));
+  for (const name of bookStores.byIndex) {
+    const store = transaction.objectStore(name);
+    for (const key of await result(store.index('bookId').getAllKeys(bookId))) store.delete(key);
+  }
+  transaction.objectStore('preferences').delete(bookPreference(bookId));
+  // Settings that belong to a part of the book.
+  const own = bookPreference(bookId);
+  transaction.objectStore('preferences').delete(IDBKeyRange.bound(`${own}:`, `${own}:\uffff`));
 }
 
 export const libraryDatabase = lazyDatabase(libraryName, libraryVersion, upgradeLibrary);

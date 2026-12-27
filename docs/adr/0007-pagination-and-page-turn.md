@@ -1,6 +1,6 @@
 # 0007. Paginate measured text and turn pages with CSS transforms
 
-**Status** Accepted for the M1 feasibility lab. Revisit after tests on real phones and with screen readers.
+**Status** Accepted for the M1 feasibility lab. The page turn and the low window were replaced by [ADR 0011](0011-reader-shell-and-settings.md). Revisit after tests on real phones and with screen readers.
 
 **Pagination.** The browser lays out blocks in a hidden column that uses the same React components and styles as the page. Pages are cut at the measured lines, and each page renders only its own slice of the text. CSS columns would have kept the whole book mounted. Canvas text measuring would have needed its own line breaking and could disagree with the page. Work is split into batches of about 12,000 characters, so the browser can respond between them. A book of about 100,000 words took 0.7 s in Chromium with a longest batch of 27 ms. A cut paragraph has to break into the same lines as the whole one, so automatic hyphenation and balanced wrapping are off and text is not justified.
 

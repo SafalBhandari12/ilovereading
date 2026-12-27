@@ -1,9 +1,12 @@
 import { fileURLToPath } from 'node:url';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import type { SavedPage } from '../apps/web/src/storage/library-db';
 
 export const fixture = (name: string) => fileURLToPath(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url));
+
+/** Playwright's WebKit for Windows lacks parts that the one for macOS has. A test that needs them says which. */
+export const isWindowsWebkit = (browserName: string) => browserName === 'webkit' && process.platform === 'win32';
 
 export const chooser = (page: Page) => page.getByLabel('Open a PDF');
 export const stage = (page: Page) => page.getByRole('group', { name: 'Book text' });
@@ -15,23 +18,85 @@ export const books = (page: Page) => page.getByRole('list', { name: 'Stored book
 export const bookNamed = (page: Page, name: string) => books(page).filter({ has: page.getByRole('heading', { name, exact: true }) });
 export const announcement = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
 
+/** A page of the same address without the app, which would open its database at once. */
+export const quiet = '/licenses/THIRD-PARTY.txt';
+
 /** Opens the reader without any stored book, for tests that open the same PDF more than once. */
 export async function openEmptyReader(page: Page) {
-  const { origin } = new URL(test.info().project.use.baseURL!);
-  // The app keeps its database open, so it has to go first.
-  await page.goto('about:blank');
-  const session = await page.context().newCDPSession(page);
-  await session.send('Storage.clearDataForOrigin', { origin, storageTypes: 'indexeddb,file_systems' });
-  await session.detach();
+  await page.goto(quiet);
+  const left = await page.evaluate(async () => {
+    for (const { name } of await indexedDB.databases()) {
+      const request = indexedDB.deleteDatabase(name!);
+      // Waits for a page that is still being closed.
+      await new Promise((resolve, reject) => { request.onsuccess = resolve; request.onerror = () => reject(request.error!); });
+    }
+    // Playwright's WebKit has no private files on Windows, and then there are none to delete.
+    const root = await navigator.storage?.getDirectory?.().catch(() => null);
+    const names = async () => {
+      const found: string[] = [];
+      if (root) for await (const name of (root as unknown as { keys(): AsyncIterable<string> }).keys()) found.push(name);
+      return found;
+    };
+    for (const name of await names()) await root!.removeEntry(name, { recursive: true });
+    return [...(await indexedDB.databases()).map(({ name }) => name), ...await names()];
+  });
+  expect(left).toEqual([]);
   await page.goto('/app#reader');
 }
 
 /** Waits for the text, which only takes over by itself when it is ready within a few seconds. */
 export async function showBook(page: Page, timeout = 30_000) {
-  const read = page.getByRole('button', { name: 'Read as a book' });
+  const read = page.getByRole('button', { name: /^Read as a book/ });
   await expect(pageStatus(page).or(read).filter({ visible: true }).first()).toBeVisible({ timeout });
   if (await read.isVisible()) await read.click({ timeout: 2000 }).catch(() => undefined);
   await expect(pageStatus(page)).toBeVisible();
+}
+
+/** Reloads right after a move. WebKit can drop a write that is still under way then, the others finish it. */
+export async function reload(page: Page) {
+  if (page.context().browser()?.browserType().name() === 'webkit') await page.waitForTimeout(500);
+  await page.reload();
+}
+
+/** Goes back to the page of the reader with its list of books. */
+export async function closeBook(page: Page) {
+  await page.getByRole('button', { name: 'Back to your books' }).first().click();
+  await expect(page).toHaveURL(/#reader$/);
+  await expect(page.getByRole('heading', { name: 'Books on this device' })).toBeVisible();
+}
+
+const viewButton = (page: Page, name: 'Original' | 'Book') => page.getByRole('group', { name: 'View' }).getByRole('button', { name, exact: true });
+
+export async function showOriginal(page: Page) {
+  await viewButton(page, 'Original').click();
+  await expect(original(page)).toBeVisible();
+}
+
+/** Highlights and the panel about the text carry a number in their name. */
+export async function openPanel(page: Page, name: 'Contents' | 'Highlights' | 'Appearance' | 'About this text') {
+  // Bars that have left come back with a click on the page.
+  if (await page.locator('.reflow-reader[data-bare]').count() > 0) await stage(page).click();
+  const tool = name === 'About this text' ? /^(About this text|Check text)/ : new RegExp(`^${name}`);
+  await page.getByRole('navigation', { name: 'Reading tools' }).getByRole('button', { name: tool }).click();
+  const panel = page.getByRole('region', { name, exact: true });
+  await expect(panel).toBeVisible();
+  return panel;
+}
+
+/** Waits until the book has been laid out for the room it has now. */
+export async function settled(page: Page) {
+  const layouts = () => page.evaluate(() => performance.getEntriesByName('reflow-layout').length);
+  for (let before = -1, now = await layouts(); before !== now; now = await layouts()) {
+    before = now;
+    await page.waitForTimeout(400);
+  }
+}
+
+/** Beside the book a panel takes room, so its pages are cut again when it goes. */
+export async function closePanel(panel: Locator) {
+  await panel.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(panel).toBeHidden();
+  await settled(panel.page());
 }
 
 /** Waits for the text of the whole book. A long one can be read before that, up to where the text is ready. */
@@ -40,23 +105,76 @@ export async function showWholeBook(page: Page, timeout = 60_000) {
   await expect(async () => {
     const newer = page.getByRole('button', { name: 'Show it' });
     if (await newer.isVisible()) await newer.click({ timeout: 1000 });
-    await expect(page.locator('div.reflow-strip')).toHaveCount(0, { timeout: 500 });
+    await expect(page.locator('.reflow-strip')).toHaveCount(0, { timeout: 500 });
   }).toPass({ timeout });
+}
+
+export const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
+export const message = (page: Page) => page.locator('.reflow-message');
+export const marks = (page: Page) => page.locator('.reflow-page:not([inert]) mark');
+
+export async function openSample(page: Page, name: 'Sample novel' | 'Sample two-column paper' = 'Sample novel') {
+  // Without the stored book, which would open at the place where it was left.
+  await openEmptyReader(page);
+  await page.getByRole('button', { name }).click();
+  await showBook(page);
+  await expect(pageStatus(page)).toContainText(/Pages? 1/);
+}
+
+export async function changeText(page: Page, change: (panel: Locator) => Promise<void>) {
+  const panel = await openPanel(page, 'Appearance');
+  await change(panel);
+  await closePanel(panel);
+}
+
+/** Radio inputs sit invisibly over their labels. */
+export const choose = (panel: Locator, name: string) => panel.getByRole('radio', { name, exact: true }).check({ force: true });
+
+/** Client box of a phrase on the pages the reader can see. */
+export async function phraseBox(page: Page, phrase: string) {
+  // The pages can be laid out once more at this moment.
+  const words = page.locator('.reflow-page:not([inert]) [data-block-id], .reflow-scroller [data-block-id]').filter({ hasText: phrase });
+  await expect(words.first(), `“${phrase}” is on a visible page`).toBeVisible();
+  const box = await page.evaluate((wanted) => {
+    for (const element of document.querySelectorAll('[data-block-id]')) {
+      if (element.closest('[inert]')) continue;
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const node = walker.currentNode as Text;
+        const at = node.data.indexOf(wanted);
+        if (at === -1) continue;
+        const range = document.createRange();
+        range.setStart(node, at);
+        range.setEnd(node, at + wanted.length);
+        const { left, right, top, bottom } = range.getBoundingClientRect();
+        // A phrase can go on in the next line.
+        const last = [...range.getClientRects()].at(-1)!;
+        return { left, right, top, bottom, middle: (top + bottom) / 2, end: { x: last.right, y: (last.top + last.bottom) / 2 } };
+      }
+    }
+    return null;
+  }, phrase);
+  if (!box) throw new Error(`“${phrase}” is not on a visible page`);
+  return box;
+}
+
+export async function selectWithMouse(page: Page, first: string, last: string) {
+  const from = await phraseBox(page, first);
+  const to = await phraseBox(page, last);
+  await page.mouse.move(from.left + 1, from.middle);
+  await page.mouse.down();
+  await page.mouse.move(to.end.x - 1, to.end.y, { steps: 6 });
+  await page.mouse.up();
 }
 
 /** Turns pages until something stands on the pages that are shown. */
 export async function turnTo(page: Page, wanted: Locator) {
-  const shown = page.locator('.reflow-page:not([inert])').filter({ has: wanted });
+  const shown = shownPages(page).filter({ has: wanted });
   while (await shown.count() === 0) {
     const status = await pageStatus(page).textContent();
     await page.keyboard.press('ArrowRight');
     await expect(pageStatus(page)).not.toHaveText(status!);
   }
-}
-
-export async function closeBook(page: Page) {
-  await page.getByRole('button', { name: 'Close book' }).click();
-  await expect(page.getByRole('heading', { name: 'Books on this device' })).toBeVisible();
 }
 
 /** Whether something dark is drawn on a canvas. */
@@ -82,7 +200,8 @@ export function privateFiles(page: Page) {
   });
 }
 
-export type StoreName = 'books' | 'imports' | 'pages' | 'annotations' | 'positions';
+export const bookStores = ['pages', 'annotations', 'positions', 'details', 'coverage', 'search', 'sessions', 'corrections', 'assets'] as const;
+export type StoreName = 'books' | 'imports' | 'preferences' | typeof bookStores[number];
 
 /** All records of one store of the library, read without any app code. */
 export function records<T>(page: Page, store: StoreName) {

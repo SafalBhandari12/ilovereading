@@ -85,9 +85,12 @@ async function changeStoredFile(page: Page, change: 'remove' | 'truncate' | 'fli
   }, change);
 }
 
+/** The name of the open book, in the bar above it. A book opens as soon as it was added. */
+const openTitle = (page: Page, name: string) => page.locator('.reader-bar').getByRole('heading', { name, exact: true });
+
 async function importFile(page: Page, path: string, name: string) {
   await chooser(page).setInputFiles(path);
-  await expect(announcement(page, `Added ${name}.`)).toBeVisible({ timeout: 60_000 });
+  await expect(openTitle(page, name.replace('.pdf', ''))).toBeVisible({ timeout: 60_000 });
   // The pages are counted when the book opens.
   await expect.poll(async () => (await records<StoredBook>(page, 'books')).every(({ pageCount }) => pageCount !== null)).toBe(true);
   await closeBook(page);
@@ -206,7 +209,7 @@ test('leaves a copy alone while another tab is still making it', async ({ page, 
   await startLargeImport(page);
   await openStorage(other);
   await expect(announcement(other, 'interrupted')).toHaveCount(0);
-  await expect(announcement(page, 'Added large.pdf.')).toBeVisible({ timeout: 60_000 });
+  await expect(openTitle(page, 'large')).toBeVisible({ timeout: 60_000 });
   await expect(books(other)).toContainText('large.pdf');
 });
 
@@ -262,7 +265,7 @@ test('recognizes an exact duplicate under another name', async ({ page }) => {
   await expect(announcement(page, 'already stored as single-column.pdf')).toBeVisible();
   // The stored book opens, under its own name.
   await showBook(page);
-  await expect(page.getByRole('heading', { name: 'single-column', exact: true })).toBeVisible();
+  await expect(openTitle(page, 'single-column')).toBeVisible();
   await closeBook(page);
   await expect(books(page)).toHaveCount(1);
   expect(await privateFiles(page)).toHaveLength(1);
@@ -272,9 +275,7 @@ test('keeps one book when two tabs import the same PDF at once', async ({ page, 
   const other = await context.newPage();
   await Promise.all([openStorage(page), openStorage(other)]);
   await Promise.all([page, other].map((tab) => chooser(tab).setInputFiles(large.path)));
-  const outcome = /^Added large\.pdf\.$|already stored as large\.pdf/;
-  await expect(announcement(page, outcome)).toBeVisible({ timeout: 60_000 });
-  await expect(announcement(other, outcome)).toBeVisible({ timeout: 60_000 });
+  for (const tab of [page, other]) await expect(openTitle(tab, 'large')).toBeVisible({ timeout: 60_000 });
   await Promise.all([closeBook(page), closeBook(other)]);
   await expect(books(page)).toHaveCount(1);
   await expect(books(other)).toHaveCount(1);
@@ -436,8 +437,7 @@ test('shows a file name without its invisible characters', async ({ page }) => {
   // Shown as it is, U+202E would make this look like “invoice-exe.pdf”.
   const name = 'invoice-\u202efdp.exe\u0007.pdf';
   await chooser(page).setInputFiles({ name, mimeType: 'application/pdf', buffer: await readFile(small) });
-  await expect(announcement(page, 'Added invoice-fdp.exe.pdf.')).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'invoice-fdp.exe', exact: true })).toBeVisible();
+  await expect(openTitle(page, 'invoice-fdp.exe')).toBeVisible();
   await expect(page.locator('body')).not.toContainText('\u202e');
   expect(await page.locator('body').textContent()).not.toContain('\u0007');
   await closeBook(page);
@@ -484,7 +484,6 @@ for (const { scripts, works } of [
     await openStorage(page);
     await chooser(page).setInputFiles(small);
     if (works) {
-      await expect(announcement(page, 'Added single-column.pdf.')).toBeVisible();
       await showBook(page);
       await expect(stage(page)).toContainText(smallText);
     } else {

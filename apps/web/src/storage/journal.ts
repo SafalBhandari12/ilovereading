@@ -1,7 +1,7 @@
 import { StorageError } from './errors';
 import type { StoreKind } from './file-store';
 import { result } from './idb';
-import { libraryDatabase, noText, pagesOf, writeLibrary } from './library-db';
+import { allBookStores, deleteBookData, libraryDatabase, noText, pagesOf, writeLibrary } from './library-db';
 import type { BookProblem, PendingImport, StoredBook, VerifiedImport } from './library-db';
 
 export async function readJournal() {
@@ -93,14 +93,11 @@ export const setDamaged = (id: string, fileId: string, damaged: boolean) => setF
  * record, whose file may be newer than the one the caller knew about.
  */
 export function deleteBookRecord(id: string): Promise<StoredBook | undefined> {
-  return writeLibrary(['books', 'pages', 'annotations', 'positions'], async (transaction) => {
+  return writeLibrary(['books', 'preferences', ...allBookStores], async (transaction) => {
     const books = transaction.objectStore('books');
     const deleted = await result<StoredBook | undefined>(books.get(id));
     books.delete(id);
-    transaction.objectStore('pages').delete(pagesOf(id));
-    transaction.objectStore('positions').delete(id);
-    const annotations = transaction.objectStore('annotations');
-    for (const key of await result(annotations.index('bookId').getAllKeys(id))) annotations.delete(key);
+    await deleteBookData(transaction, id);
     return deleted;
   });
 }

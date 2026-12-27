@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SourcePage, TextRun } from '../document/model';
-import { buildText } from './build-text';
+import { buildText, packText, unpackText } from './build-text';
 import { copiedText } from './copied-text';
 import { isPartWorthwhile } from './text-parts';
 
@@ -87,5 +87,11 @@ describe('copied text', () => {
     ];
     expect(all([text('a', 'Add cup of oil ', { inlineRegions })])).toBe('Add 3/4 cup of oil \uFFFC');
     expect(copiedText({ blocks: [text('a', 'Add cup of oil ', { inlineRegions })] }, [{ blockId: 'a', start: 4, end: 7 }])).toBe('3/4 cup');
+  });
+
+  it('survives being stored', () => {
+    const built = buildText({ pages: pages.map((source, index) => (index === 3 ? { ...source, warnings: ['uncertain-order'] } : source)) })!;
+    expect(built.text.facts.startNotices.size).toBe(1);
+    expect(unpackText(packText(built))).toEqual(built);
   });
 });

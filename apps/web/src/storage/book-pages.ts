@@ -8,7 +8,7 @@ import type { SavedPage, StoredBook, TextState } from './library-db';
 /**
  * Versions of the code that reads pages. Raise `extraction` when document/extract-page.ts finds
  * something else in the same file, and `ocr` when recognition or its preparation changes.
- * Building the book from its pages is not stored, so changes to reconstruct.ts need nothing here.
+ * Changes to reconstruct.ts need nothing here: a stored built text only counts for the code that built it, see built-texts.ts.
  */
 export const textVersions = { extraction: 2, ocr: 2 };
 
