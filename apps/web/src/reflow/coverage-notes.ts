@@ -29,6 +29,8 @@ const excludedText = {
   'running-header': 'Repeated page headers',
   'running-footer': 'Repeated page footers',
   'page-number': 'Printed page numbers',
+  'line-number': 'Printed line numbers',
+  'paragraph-number': 'Printed paragraph numbers',
   'not-visible': 'Text that is in the file but cannot be seen on the page',
 } as const;
 
@@ -64,7 +66,8 @@ export function coverageNotes(document: ReflowDocument): CoverageNote[] {
     for (const warning of page.warnings) {
       warnings.set(warning, [...warnings.get(warning) ?? [], page.pageIndex]);
     }
-    for (const { reason, text } of page.excluded) {
+    for (const { reason: printed, text, isLineNumber, isParagraphNumber } of page.excluded) {
+      const reason = isParagraphNumber ? 'paragraph-number' : isLineNumber ? 'line-number' : printed;
       const entry = excluded.get(reason) ?? new Map<string, number[]>();
       entry.set(text.trim(), [...entry.get(text.trim()) ?? [], page.pageIndex]);
       excluded.set(reason, entry);
@@ -86,12 +89,12 @@ export function coverageNotes(document: ReflowDocument): CoverageNote[] {
     notes.push({ kind: 'warning', text: `Some text could not be placed: PDF ${formatPages(unplaced)}.` });
   }
 
-  for (const reason of ['running-header', 'running-footer', 'page-number', 'not-visible'] as const) {
+  for (const reason of ['running-header', 'running-footer', 'page-number', 'line-number', 'paragraph-number', 'not-visible'] as const) {
     const entries = excluded.get(reason);
     if (!entries) continue;
     const text = `${excludedText[reason]} on PDF ${formatPages([...entries.values()].flat())}.`;
-    // Printed page numbers are different on every page, and a list of them says nothing.
-    if (reason === 'page-number') {
+    // Such numbers are different on every page, and a list of them says nothing.
+    if (reason === 'page-number' || reason === 'line-number' || reason === 'paragraph-number') {
       notes.push({ kind: 'left-out', text });
       continue;
     }
@@ -143,7 +146,8 @@ export function coverageNotes(document: ReflowDocument): CoverageNote[] {
 }
 
 /** What can be said for certain when there are no notes. The ledger counts text, not meaning. */
-export function plainSummary({ coverage }: ReflowDocument) {
+export function plainSummary({ coverage }: ReflowDocument, isPart = false) {
+  const place = isPart ? 'on these pages' : 'in the PDF';
   return coverage.some(({ totalRuns }) => totalRuns > 0)
-    ? 'All the text found in the PDF is included.' : 'No text was found in the PDF.';
+    ? `All the text found ${place} is included.` : `No text was found ${place}.`;
 }

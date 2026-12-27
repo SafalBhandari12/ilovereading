@@ -10,8 +10,10 @@ import { LineMarks } from './line-marks.ts';
 import { GlyphMatcher } from './match-glyphs.ts';
 import type { Drawn } from './match-glyphs.ts';
 import type { GraphicRegion, NormBox, PageWarning, SourcePage, TextRun } from './model.ts';
+import { findPlainScan, rememberScan } from './plain-scan.ts';
 import { readOperators } from './read-operators.ts';
 import type { Glyph, Painted, Shape } from './read-operators.ts';
+import { findTallSigns } from './tall-signs.ts';
 
 export const maxTextRuns = 20_000;
 export const maxTextUnits = 400_000;
@@ -175,7 +177,8 @@ async function readRuns(page: PDFPageProxy, crop: Box, painted: Painted | undefi
     return known;
   };
   const glyphs = new GlyphMatcher(painted?.glyphs ?? []);
-  const names = new GlyphNames((id) => fontOf(id).name, measureInBrowser());
+  const measure = measureInBrowser();
+  const names = new GlyphNames((id) => fontOf(id).name, measure);
   // A chunk describes only the fonts that no earlier chunk has used.
   const styles = new Map<string, FontMetrics>();
   let units = 0;
@@ -209,10 +212,10 @@ async function readRuns(page: PDFPageProxy, crop: Box, painted: Painted | undefi
         const [vx, vy] = [c / up, d / up];
         // Vertical writing advances down the page from the top centre of the first glyph.
         const vertical = style?.vertical === true;
-        const boxAt = (from: number, to: number): Box => {
+        const boxAt = (from: number, to: number, [low, high] = [descent, ascent] as readonly [number, number]): Box => {
           const corners = vertical
             ? [[-size / 2, -from * item.height], [size / 2, -to * item.height]]
-            : [[from * item.width, descent * size], [to * item.width, ascent * size]];
+            : [[from * item.width, low * size], [to * item.width, high * size]];
           const [[s0, t0], [s1, t1]] = corners as [[number, number], [number, number]];
           const xs = [s0 * ux + t0 * vx, s1 * ux + t0 * vx, s0 * ux + t1 * vx, s1 * ux + t1 * vx];
           const ys = [s0 * uy + t0 * vy, s1 * uy + t0 * vy, s0 * uy + t1 * vy, s1 * uy + t1 * vy];
@@ -235,17 +238,24 @@ async function readRuns(page: PDFPageProxy, crop: Box, painted: Painted | undefi
           const start = offset;
           offset += text.length;
           const own = drawn?.slice(start, offset) ?? null;
+          const along = ([x, y]: Glyph['from']) => vertical ? (f - y) / item.height : ((x - e) * ux + (y - f) * uy) / item.width;
+          const tall = vertical ? null : findTallSigns(text, own, measure, (glyph) => names.read(glyph));
+          if (tall) return tall.map(({ text: sign, glyph, extent }) => ({ text: sign, drawn: [glyph], isUnsure: false, box: boxAt(along(glyph.from), along(glyph.to), extent) }));
           const corrected = own ? correctNames(text, own, names) : [{ text, drawn: null, isUnsure: false }];
           if (corrected.length === 1) {
             return [{ ...corrected[0]!, box: boxAt(start / written.length, (start + text.trimEnd().length) / written.length) }];
           }
-          const along = ([x, y]: Glyph['from']) => vertical ? (f - y) / item.height : ((x - e) * ux + (y - f) * uy) / item.width;
           return corrected.flatMap((part) => {
             const shown = part.drawn!.filter((glyph) => glyph !== undefined);
             return shown.length > 0 ? [{ ...part, box: boxAt(along(shown[0]!.from), along(shown.at(-1)!.to)) }] : [];
           });
         });
         for (const { text, box, drawn: own, isUnsure } of parts) {
+          if (text.trim() === '') {
+            const last = runs.at(-1)?.run;
+            if (last && !last.text.endsWith(' ')) last.text += ' ';
+            continue;
+          }
           // Printer marks outside the crop box are not part of the visible page.
           if (box[2] <= cropX0 || box[0] >= cropX1 || box[3] <= cropY0 || box[1] >= cropY1) continue;
           if (runs.length >= maxTextRuns || units + text.length > maxTextUnits) {
@@ -307,6 +317,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
   // Drawing first: reading the operators is what makes PDF.js publish font names.
   let painted: Painted | undefined;
   let isEmpty = false;
+  let scan: ReturnType<typeof findPlainScan> = null;
   try {
     const operators = await abortable(
       page.getOperatorList({ annotationMode: AnnotationMode.DISABLE }), signal,
@@ -318,6 +329,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
     for (const shape of missing) shape.missing = true;
     if (missing.size > 0) warnings.push('graphics-omitted');
     if (!complete) painted.complete = false;
+    scan = findPlainScan(operators, painted);
   } catch {
     signal.throwIfAborted();
     warnings.push('graphics-unreadable');
@@ -349,6 +361,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
     const { images, vectors, glyphs } = painted;
     const line = new LineMarks(runs, glyphs, crop);
     line.strikeThrough(vectors);
+    line.underscore(vectors);
     const marks = line.findMarks(images, vectors);
     line.overline(vectors);
     runs = line.runs;
@@ -362,6 +375,7 @@ export async function extractSourcePage(page: PDFPageProxy, signal: AbortSignal)
   if (needsOcr(runs, graphics, width, height)) warnings.push('ocr-required');
   const { visible, entries } = await readAnnotations(page, crop, (box) => canonicalBox(box, crop), signal);
   if (visible) warnings.push('annotations-not-in-text');
+  if (scan && !visible && entries.length === 0) rememberScan(page, scan);
 
   const unit = page.userUnit || 1;
   const rotation = ((page.rotate % 360) + 360) % 360;

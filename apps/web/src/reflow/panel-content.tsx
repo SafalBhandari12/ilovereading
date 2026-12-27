@@ -1,10 +1,13 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ActionButton } from '../action-button';
+import { bookTexts } from './book-texts';
+import type { BookText } from './build-text';
 import type { CoverageNote } from './coverage-notes';
 import type { PlacedHighlight } from './highlights';
 
-export function HighlightList({ highlights, isStored, onGoTo, onRemove }: {
+export function HighlightList({ highlights, soFar, isStored, onGoTo, onRemove }: {
   highlights: readonly PlacedHighlight[];
+  soFar: BookText['soFar'];
   isStored: boolean;
   onGoTo: (highlight: PlacedHighlight) => void;
   onRemove: (id: string) => void;
@@ -30,7 +33,11 @@ export function HighlightList({ highlights, isStored, onGoTo, onRemove }: {
           <li key={highlight.id}>
             <blockquote>{highlight.text}</blockquote>
             {!highlight.ranges && (
-              <p className="reflow-hint">These words were not found in this version of the text, so they are marked only on the original page.</p>
+              <p className="reflow-hint">
+                {soFar && (highlight.pageIndex ?? 0) >= soFar.pages
+                  ? bookTexts.highlightNotYet
+                  : 'These words were not found in this version of the text, so they are marked only on the original page.'}
+              </p>
             )}
             <div className="reflow-buttons">
               <ActionButton disabled={!highlight.ranges && highlight.pageIndex === null} onClick={() => onGoTo(highlight)}>
@@ -56,10 +63,17 @@ const noteGroups = [
   { kind: 'picture', title: 'Shown as pictures' },
 ] as const;
 
-export function CoverageNotes({ notes, summary }: { notes: readonly CoverageNote[]; summary: string }) {
+export function CoverageNotes({ notes, summary, soFar, advice }: {
+  notes: readonly CoverageNote[];
+  summary: string;
+  soFar: BookText['soFar'];
+  advice: BookText['advice'];
+}) {
   return (
     <>
       <p>This text was rebuilt from the PDF. The original file is unchanged.</p>
+      {soFar && <p>{bookTexts.onlySoFar(soFar)}</p>}
+      {advice && <p>{advice.text}</p>}
       {notes.length === 0 && <p>{summary}</p>}
       {noteGroups.map(({ kind, title }) => {
         const group = notes.filter((note) => note.kind === kind);

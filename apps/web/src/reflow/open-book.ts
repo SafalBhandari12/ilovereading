@@ -1,21 +1,21 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import type { ReflowDocument } from '../document/model';
+import { readOutline } from '../document/chapters';
 import { StorageError } from '../storage/errors';
-import type { BookFacts } from './book-facts';
+import type { BookText, BuiltText } from './build-text';
 import { sourcePageSize } from './source-render';
-import type { TextReply, TextSource } from './text-worker';
+import type { TextPart, TextReply, TextRequest, TextSource } from './text-worker';
 
-export type BookText = { document: ReflowDocument; facts: BookFacts };
+export type { BookText } from './build-text';
 export type OpenBook = BookText & { pdf: PDFDocumentProxy };
 
 /** A thousand pages take seconds, in which this tab could not even turn a page. */
-function buildApart(source: TextSource, signal: AbortSignal): Promise<Extract<TextReply, { text: BookText }>> {
+function buildApart(request: TextRequest, signal: AbortSignal): Promise<BuiltText | null> {
   signal.throwIfAborted();
   const worker = new Worker(new URL('./text-worker.ts', import.meta.url), { type: 'module' });
   let cancel: () => void = () => undefined;
-  return new Promise<Extract<TextReply, { text: BookText }>>((resolve, reject) => {
+  return new Promise<BuiltText | null>((resolve, reject) => {
     worker.onmessage = ({ data }: MessageEvent<TextReply>) => {
-      if ('failed' in data) reject(new StorageError(data.failed));
+      if (data && 'failed' in data) reject(new StorageError(data.failed));
       else resolve(data);
     };
     worker.onerror = (event) => {
@@ -24,16 +24,20 @@ function buildApart(source: TextSource, signal: AbortSignal): Promise<Extract<Te
     };
     cancel = () => reject(new StorageError('cancelled'));
     signal.addEventListener('abort', cancel, { once: true });
-    worker.postMessage(source);
+    worker.postMessage(request);
   }).finally(() => {
     signal.removeEventListener('abort', cancel);
     worker.terminate();
   });
 }
 
-/** Builds the book from its pages. Nothing of this is stored, so a better reconstruction shows at the next opening. */
-export async function openText(source: TextSource, pdf: PDFDocumentProxy, signal: AbortSignal): Promise<BookText> {
-  const { text, unmeasured } = await buildApart(source, signal);
+/** Builds the text of a book from its pages, or of its first pages while the others are read. Null when those hold nothing to read yet. */
+export async function openText(source: TextSource, pdf: PDFDocumentProxy, signal: AbortSignal, part: TextPart | null = null): Promise<BookText | null> {
+  // A book in memory has no first page in the storage that keeps the table of contents.
+  const whole = 'bookId' in source ? source : { ...source, outline: await readOutline(pdf, signal) };
+  const built = await buildApart({ source: whole, part }, signal);
+  if (!built) return null;
+  const { text, unmeasured } = built;
   if (unmeasured.length === 0) return text;
   const pageSizes = new Map(text.facts.pageSizes);
   for (const pageIndex of unmeasured) {

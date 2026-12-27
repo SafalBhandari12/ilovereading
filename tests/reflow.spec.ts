@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { fixture, hasInk, openEmptyReader, original, originalStatus, pageStatus, showBook, stage } from './reader-page';
+import { fixture, hasInk, openEmptyReader, original, originalStatus, pageStatus, showBook, showWholeBook, stage } from './reader-page';
 import { writePdf } from './reflow-pdf';
 
 const novel = fixture('novel.pdf');
@@ -299,7 +299,7 @@ test.describe('reading a local PDF as a book', () => {
     test.setTimeout(120_000);
     await page.goto('/app#reader');
     await page.getByLabel('Open a PDF').setInputFiles({ name: 'long.pdf', mimeType: 'application/pdf', buffer: longPdf(140) });
-    await showBook(page, 90_000);
+    await showWholeBook(page, 90_000);
     await expect(pageStatus(page)).toContainText('Pages 1–2', { timeout: 90_000 });
     const words = await page.locator('.reflow-progress').textContent();
     await stage(page).focus();
@@ -442,10 +442,11 @@ test.describe('on a phone', () => {
     await touch('touchEnd');
     await expect(turning).toHaveCount(0);
     await expect(pageStatus(page)).toContainText('Page 1 of');
-    // The browser keeps swipes over a selection, and then ignores taps for about a second.
-    await page.waitForTimeout(1500);
-    await menu.getByRole('button', { name: 'Highlight' }).tap();
-    await expect(marks(page)).toHaveText(['testing']);
+    // The browser keeps swipes over a selection, and then ignores taps for a second or, on a busy computer, longer.
+    await expect(async () => {
+      if (await marks(page).count() === 0) await menu.getByRole('button', { name: 'Highlight' }).tap({ timeout: 2_000 });
+      await expect(marks(page)).toHaveText(['testing'], { timeout: 1_000 });
+    }).toPass({ timeout: 15_000 });
 
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(360);
     await changeText(page, async (panel) => {
@@ -797,7 +798,7 @@ test.describe('how a book looks', () => {
     }
 
     await selectWithMouse(page, 'Add', 'of oil.');
-    expect(await copiedText(page)).toBe('Add cup of oil.');
+    expect(await copiedText(page)).toBe('Add 3/4 cup of oil.');
     await page.getByRole('button', { name: 'Highlight', exact: true }).click();
     await expect(marks(page)).toHaveText(['Add cup of oil.']);
     await expect(marks(page).getByRole('img')).toHaveCount(1);

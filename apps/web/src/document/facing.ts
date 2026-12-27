@@ -10,6 +10,8 @@ export type Line = {
   bold: boolean;
   /** Positions in the file of the runs on this line, or none for recognized text. */
   drawn: readonly number[];
+  /** The usual distance to the line before in type of this size, where the page also has smaller type. */
+  pitch?: number;
 };
 
 /**
@@ -51,10 +53,38 @@ export function usualPitches(left: readonly Line[], right: readonly Line[]): [le
   return isSameType ? [Math.min(...pitches), Math.min(...pitches)] : pitches;
 }
 
+/**
+ * Lines set closer together, such as a list of sources below the text, say nothing about the lines
+ * in larger type. Measured by them, every line of the text would look like the start of an entry.
+ */
+export function withOwnPitches(left: readonly Line[], right: readonly Line[]): [Line[], Line[]] {
+  const usual = Math.min(...usualPitches(left, right));
+  const smallest = Math.min(...[...left, ...right].map(({ size }) => size));
+  const isSame = (a: number, b: number) => Math.max(a, b) < Math.min(a, b) * 1.06;
+  const pitchFor = (size: number) => {
+    const pitches = [left, right].flatMap((lines) => pitchesOf(lines).filter((_, index) => isSame(lines[index]!.size, size) && isSame(lines[index + 1]!.size, size)));
+    if (pitches.length < enoughLines) return undefined;
+    const own = pitches.sort((a, b) => a - b)[Math.floor(pitches.length * 0.2)]!;
+    // Larger type has more room between its lines, and still more room would part entries.
+    return own <= usual * size / smallest * 1.15 ? own : undefined;
+  };
+  const known = new Map<number, number | undefined>();
+  const read = (line: Line): Line => {
+    if (isSame(line.size, smallest)) return line;
+    if (!known.has(line.size)) known.set(line.size, pitchFor(line.size));
+    const pitch = known.get(line.size);
+    return pitch === undefined ? line : { ...line, pitch };
+  };
+  return [left.map(read), right.map(read)];
+}
+/** Lines of one type before their distances say what is usual for it. */
+const enoughLines = 8;
+
 const isRecognized = ({ drawn }: Line) => drawn.length === 0;
 
 /** Extra space above a line. Digital lines of one paragraph are spaced exactly alike. */
-export function isSpaced(line: Line, before: Line, usual: number) {
+export function isSpaced(line: Line, before: Line, usualOfAll: number) {
+  const usual = Math.max(usualOfAll, line.pitch ?? 0);
   const pitch = middleOf(line.box) - middleOf(before.box);
   return pitch > (isRecognized(line) ? usual * 1.3 : usual + line.size * 0.12);
 }
@@ -264,7 +294,8 @@ function readThrough(side: Side, other: Side, pairs: readonly Pair[], key: 'left
  * together and one more sign: unequal cells that wait for each other, labels, numbers that
  * count across, or a file that draws them row by row. `edges` are the right margins.
  */
-export function readFacing(leftLines: readonly Line[], rightLines: readonly Line[], edges: readonly [left: number, right: number]): Facing {
+export function readFacing(near: readonly Line[], far: readonly Line[], edges: readonly [left: number, right: number]): Facing {
+  const [leftLines, rightLines] = withOwnPitches(near, far);
   const [leftUsual, rightUsual] = usualPitches(leftLines, rightLines);
   const usual = Math.min(leftUsual, rightUsual);
   const [left, right] = [readSide(leftLines, leftUsual, edges[0]), readSide(rightLines, rightUsual, edges[1])];

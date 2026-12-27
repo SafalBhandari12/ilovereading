@@ -13,7 +13,8 @@ export default defineConfig({
     ...(executablePath ? { launchOptions: { executablePath } } : {}),
   },
   webServer: {
-    command: `node ./apps/web/node_modules/vite/bin/vite.js preview apps/web --host 127.0.0.1 --port ${port} --strictPort`,
+    // Sends the headers of the real host, so that a blocked script fails here and not after the launch.
+    command: `node scripts/serve.mjs ${port}`,
     url: baseURL,
     reuseExistingServer: false,
     gracefulShutdown: { signal: "SIGINT", timeout: 3000 },

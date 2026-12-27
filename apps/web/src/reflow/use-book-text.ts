@@ -7,6 +7,8 @@ import type { PageProgress } from '../storage/read-pages';
 import type { BookFile, TextStatus } from './book-file';
 import { openText } from './open-book';
 import type { BookText } from './open-book';
+import { isPartWorthwhile } from './text-parts';
+import type { TextPart } from './text-worker';
 
 export type Preparation =
   /** Looking up what is stored. */
@@ -23,18 +25,28 @@ const generalFailure = 'The PDF opened, but its text could not be prepared for r
 /** Failures whose own sentence helps more than the general one. */
 const explained: readonly StorageErrorCode[] = ['quota', 'missing', 'damaged', 'replaced', 'deleted', 'busy', 'newer', 'blocked'];
 
-/** Prepares the text of an open book in the background, or loads it when that was done before. */
+/** The best text that was built, whether it is shown or waits. */
+type Built = {
+  pagesRead: number;
+  /** What was stored when the whole text was built, see `state` of the status. Null for a part. */
+  state: string | null;
+};
+
+/**
+ * Prepares the text of an open book in the background, or loads it when that was done before. While a long
+ * book is read for the first time, the pages so far become a text of their own, see `soFar` of the text.
+ */
 export function useBookText(file: BookFile, pdf: PDFDocumentProxy | null, password: string | undefined, retriesFirst: boolean) {
   const [text, setText] = useState<BookText | null>(null);
   /** Changes when the text is replaced by a newer one. */
   const [textVersion, setTextVersion] = useState(0);
-  /** A better text that waits until the reader asks for it, because it would replace the pages being read. */
+  /** A better or longer text that waits, because it would replace the pages being read. */
   const [newer, setNewer] = useState<BookText | null>(null);
   const [status, setStatus] = useState<TextStatus | null>(null);
   const [preparation, setPreparation] = useState<Preparation>({ phase: 'checking' });
   const [run, setRun] = useState({ count: 0, retry: retriesFirst });
-  const controller = useRef<AbortController>(undefined);
-  const hasText = useRef(false);
+  const reading = useRef<AbortController>(undefined);
+  const built = useRef<Built | null>(null);
   // The PDF is opened again from time to time, which must not start the work over.
   const latest = useRef({ pdf, password });
   latest.current = { pdf, password };
@@ -42,65 +54,101 @@ export function useBookText(file: BookFile, pdf: PDFDocumentProxy | null, passwo
 
   useEffect(() => {
     if (!isOpen) return;
+    const open = new AbortController();
+    const { signal } = open;
     const own = new AbortController();
-    controller.current = own;
-    const { signal } = own;
-    let isGone = false;
-    const report = (next: Preparation) => { if (!isGone && !signal.aborted) setPreparation(next); };
+    reading.current = own;
+    const parts = new AbortController();
+    let isBuildingPart = false;
+    /** Pages of the last part that was tried. Not every part holds something to read. */
+    let triedPages = built.current?.pagesRead ?? 0;
+    let lastPartAt = 0;
+    let soFar: TextPart | null = null;
+    const isWhole = () => built.current !== null && built.current.state !== null;
+    const report = (next: Preparation) => { if (!own.signal.aborted) setPreparation(next); };
 
-    const build = () => openText(file.textSource(), latest.current.pdf!, signal);
+    /** With the status of the pages for the whole text, or with the pages read so far for a part. */
+    const build = async (from: TextStatus | TextPart, ends: AbortSignal) => {
+      const part = 'state' in from ? null : from;
+      const next = await openText(file.textSource(), latest.current.pdf!, ends, part);
+      ends.throwIfAborted();
+      if (!next) return;
+      if (built.current) setNewer(next);
+      else setText(next);
+      built.current = { pagesRead: part?.pagesRead ?? Infinity, state: 'state' in from ? from.state : null };
+    };
+
+    async function buildPart(part: TextPart) {
+      if (isBuildingPart) return;
+      isBuildingPart = true;
+      triedPages = part.pagesRead;
+      // Without this part the reader waits for the next one.
+      await build(part, AbortSignal.any([signal, parts.signal])).catch(() => undefined);
+      isBuildingPart = false;
+      lastPartAt = performance.now();
+    }
+
+    function onProgress(progress: PageProgress) {
+      report({ phase: 'reading', progress });
+      if (isWhole()) return;
+      soFar = { pagesRead: progress.done, pageCount: progress.pageCount };
+      const isDue = isPartWorthwhile({ ...soFar, builtPages: triedPages, msSinceLast: performance.now() - lastPartAt });
+      if (isDue) void buildPart(soFar);
+    }
 
     async function prepare() {
       const before = await file.textStatus();
-      signal.throwIfAborted();
+      own.signal.throwIfAborted();
       setStatus(before);
-      if (before.isReadable && !hasText.current) {
+      // The text on screen may be older than the pages, because another tab has read them again.
+      if (before.isReadable && (before.isUpToDate ? built.current?.state !== before.state : !isWhole())) {
         report({ phase: 'arranging' });
-        const loaded = await build();
-        signal.throwIfAborted();
-        hasText.current = true;
-        setText(loaded);
+        await build(before, own.signal);
       }
       if (before.isUpToDate && !(run.retry && before.failedPages > 0)) return;
       report({ phase: 'reading', progress: null });
-      const hasChanged = await file.prepare({
-        pdf: latest.current.pdf!, password: latest.current.password, retry: run.retry, signal,
-        onProgress: (progress) => report({ phase: 'reading', progress }),
-        onWaiting: () => report({ phase: 'waiting' }),
+      await file.prepare({
+        pdf: latest.current.pdf!, password: latest.current.password, retry: run.retry, signal: own.signal,
+        onProgress, onWaiting: () => report({ phase: 'waiting' }),
       });
-      signal.throwIfAborted();
-      setStatus(await file.textStatus());
-      if (hasText.current && !hasChanged) return;
+      own.signal.throwIfAborted();
+      const after = await file.textStatus();
+      own.signal.throwIfAborted();
+      setStatus(after);
+      parts.abort();
+      if (built.current?.state === after.state) return;
       report({ phase: 'arranging' });
-      const built = await build();
-      signal.throwIfAborted();
-      if (hasText.current) setNewer(built);
-      else setText(built);
-      hasText.current = true;
+      await build(after, own.signal);
     }
 
     setPreparation({ phase: 'checking' });
     prepare().then(() => report({ phase: 'done' })).catch((cause: unknown) => {
-      const { code } = toStorageError(cause);
       if (signal.aborted) return;
+      const { code } = toStorageError(cause);
       report({ phase: 'failed', message: explained.includes(code) ? explainUnsaved(code, displayName(file.name)) : generalFailure });
+      // What was read before it ended is worth reading.
+      if (soFar && soFar.pagesRead > Math.max(1, triedPages) && !isWhole()) void buildPart(soFar);
     });
     return () => {
-      isGone = true;
+      open.abort();
       own.abort();
     };
   }, [file, isOpen, run]);
 
   const stop = useCallback(() => {
-    controller.current?.abort();
+    reading.current?.abort();
     setPreparation({ phase: 'stopped' });
   }, []);
   const start = useCallback((retry: boolean) => setRun(({ count }) => ({ count: count + 1, retry })), []);
   const showNewer = useCallback(() => {
-    setText((current) => newer ?? current);
+    if (!newer) return;
+    setText(newer);
     setTextVersion((version) => version + 1);
     setNewer(null);
   }, [newer]);
+  const heldPages = text ? text.soFar?.pages ?? Infinity : 0;
+  /** Whether the text on offer holds this page of the PDF. */
+  const reaches = useCallback((pageIndex: number) => pageIndex < heldPages, [heldPages]);
 
-  return { text, textVersion, newer, status, preparation, stop, start, showNewer };
+  return { text, textVersion, newer, status, preparation, stop, start, showNewer, reaches };
 }

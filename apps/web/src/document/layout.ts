@@ -20,6 +20,8 @@ export type Piece = {
   duplicate?: boolean;
   /** A large initial set into the first lines of its paragraph. */
   dropCap?: boolean;
+  /** How wide the letters of its line are against those of the body text. Only for recognized lines that are long enough to tell. */
+  breadth?: number;
 };
 
 export type RegionKind = 'figure' | 'table' | 'equation' | 'unknown';
@@ -27,6 +29,8 @@ export type Region = {
   kind: RegionKind;
   box: Box;
   pieces: Piece[];
+  /** What the picture shows when that is more than its place in the text: a drawing whose corners hold words of the lines beside it. */
+  shown?: Box;
   /** Small enough to stand between the words of a line. */
   inline?: InlineRegion['kind'];
   /** Text of the picture when its pieces alone would not tell it. */
@@ -90,6 +94,12 @@ export function letterWidth(words: readonly Piece[]) {
   const letters = words.reduce((total, { text }) => total + Array.from(text.trim()).reduce((sum, letter) =>
     sum + (/[ijlftr.,:;'’|!]/.test(letter) ? 0.6 : /[\p{Lu}mw—]/u.test(letter) ? 1.45 : 1), 0), 0);
   return { letters, width: words.reduce((total, { box }) => total + widthOf(box), 0) / Math.max(1, letters) };
+}
+
+/** How wide recognized letters are against those of the body text. Captions and titles in a face of their own differ here before their height tells. */
+export function breadthOf(rows: readonly Row[]) {
+  const known = rows.flatMap(({ segments }) => segments.flatMap(({ pieces }) => pieces.flatMap(({ breadth }) => breadth ?? [])));
+  return known.length > 0 ? median(known) : null;
 }
 
 /** The largest type that a good part of the text is set in, because raised numbers can be longer than their word. */
@@ -286,6 +296,28 @@ const isAttached = (a: Piece, b: Piece) => Math.min(a.size, b.size) < Math.max(a
   Math.abs(b.box[0] - a.box[2]) < Math.max(a.size, b.size) * 0.2 &&
   overlap(a.box[1], a.box[3], b.box[1], b.box[3]) > Math.min(heightOf(a.box), heightOf(b.box)) * 0.2;
 
+/**
+ * Whether a small number opens the line next to it. In close print, such a raised number also
+ * touches the line above, and would tie the two together.
+ */
+function makeOpenerFinder(sorted: readonly Piece[]) {
+  const openers = new Map<Piece, boolean>();
+  return (small: Piece) => {
+    let known = openers.get(small);
+    if (known === undefined) {
+      const line = sorted.filter((other) => other.size * 0.8 > small.size && verticallyAligned(other.box, small.box));
+      known = line.some(({ box, size, text }) => /\p{L}{2}/u.test(text) && box[0] >= small.box[0] && box[0] - small.box[2] < size * 0.5) &&
+        !line.some(({ box, size }) => box[0] < small.box[0] && small.box[0] - box[2] < size * 0.5);
+      openers.set(small, known);
+    }
+    return known;
+  };
+}
+
+/** Whether a small number stands close before the text of a footnote. */
+export const isNoteNumber = (small: Piece, text: Piece) => small.size < text.size * 0.75 && /^\d{1,3}$/.test(small.text.trim()) &&
+  text.box[0] - small.box[2] < text.size;
+
 /** Small type above and below the same place, such as both bounds of a value. */
 const isStacked = (a: Piece, b: Piece) => Math.abs(a.box[3] - b.box[3]) > Math.min(a.size, b.size) * 0.3 &&
   a.run.origin === 'digital' && b.run.origin === 'digital';
@@ -304,6 +336,23 @@ function orderScripts(segment: Segment) {
   }
 }
 
+/** A bound that stands at the start of a line, over or under another one, touches no word that would hold it. */
+function joinLooseScripts(segments: Segment[]) {
+  const isScript = ({ size }: Piece, host: Segment) => size < host.size * 0.8;
+  for (const loose of [...segments]) {
+    if (widthOf(loose.box) > loose.size * 6 || loose.pieces.some(({ run }) => run.origin === 'ocr')) continue;
+    const host = segments.find((other) => other !== loose && loose.pieces.every((piece) => isScript(piece, other)) &&
+      overlap(loose.box[1], loose.box[3], other.box[1], other.box[3]) > heightOf(loose.box) * 0.2 &&
+      other.pieces.some((piece) => isScript(piece, other) && Math.abs(piece.box[0] - loose.box[0]) < loose.size * 0.3 && isStacked(piece, loose.pieces[0]!) &&
+        overlap(piece.box[1], piece.box[3], loose.box[1], loose.box[3]) < heightOf(loose.box) * 0.3));
+    if (!host) continue;
+    host.pieces.push(...loose.pieces);
+    host.pieces.sort((a, b) => a.box[0] - b.box[0]);
+    host.box = union(host.box, loose.box);
+    segments.splice(segments.indexOf(loose), 1);
+  }
+}
+
 /** A page is put into lines several times, first with all of its text, which shows its gutters best. */
 const knownGutters = new WeakMap<Piece, Map<Piece, boolean>>();
 
@@ -314,6 +363,8 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
   const sorted = [...pieces].sort((a, b) => a.box[0] - b.box[0] || a.box[1] - b.box[1]);
   const columnStarts = findColumnStarts(sorted);
   const { isNext, isSpace, isGutter } = makeSpaceJudge(sorted);
+  const opensLine = makeOpenerFinder(sorted);
+  const isTouching = (a: Piece, b: Piece) => isAttached(a, b) && !opensLine(a.size < b.size ? a : b);
   for (const piece of sorted) {
     let best: Segment | undefined;
     let bestGap = Infinity;
@@ -321,7 +372,7 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
     const to = Math.floor(piece.box[3] / bucketSize);
     for (let bucket = from; bucket <= to; bucket += 1) {
       for (const segment of buckets.get(bucket) ?? []) {
-        const near = segment.pieces.slice(-6).filter((other) => (verticallyAligned(other.box, piece.box) || isAttached(other, piece)) &&
+        const near = segment.pieces.slice(-6).filter((other) => (verticallyAligned(other.box, piece.box) || isTouching(other, piece)) &&
           Math.max(other.size, piece.size) <= Math.min(other.size, piece.size) * 2);
         const last = near.reduce<Piece | undefined>((a, b) => a && a.box[2] >= b.box[2] ? a : b, undefined);
         if (!last) continue;
@@ -338,9 +389,10 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
         const gap = piece.box[0] - last.box[2];
         // Recognition reads the words of a line one after the other, so any others are a line beside it.
         const usual = piece.run.origin === 'ocr' && last.run.origin === 'ocr' && !isNext(last, piece) ? 0.3 : wideGap;
-        // The items of a list also begin at one edge, but behind their bullets.
-        const columnGap = listMarker.test(last.text.trim()) ? undefined : columnStarts.get(piece);
-        const reach = small * Math.min(usual, columnGap ?? Infinity);
+        const isNote = segment.pieces.length === 1 && isNoteNumber(last, piece);
+        // The items of a list also begin at one edge, but behind their bullets. So do notes behind their numbers.
+        const columnGap = isNote || listMarker.test(last.text.trim()) ? undefined : columnStarts.get(piece);
+        const reach = isNote ? piece.size : small * Math.min(usual, columnGap ?? Infinity);
         if ((gap < -small * 0.5 && !isStacked(last, piece)) || Math.abs(gap) >= bestGap || (gap > reach && (columnGap !== undefined || !isSpace(last, piece)))) continue;
         let gutters = knownGutters.get(piece);
         if (!gutters) knownGutters.set(piece, gutters = new Map());
@@ -363,10 +415,9 @@ export function toSegments(pieces: readonly Piece[]): Segment[] {
       else if (!known.includes(best)) known.push(best);
     }
   }
-  for (const segment of segments) {
-    segment.size = sizeOf(segment.pieces);
-    orderScripts(segment);
-  }
+  for (const segment of segments) segment.size = sizeOf(segment.pieces);
+  joinLooseScripts(segments);
+  segments.forEach(orderScripts);
   return segments;
 }
 
@@ -463,5 +514,6 @@ export function isThinRule(box: Box) {
 
 export function joinRegions(a: Region, b: Region): Region {
   const larger = areaOf(a.box) >= areaOf(b.box) ? a : b;
-  return { kind: larger.kind, box: union(a.box, b.box), pieces: [...a.pieces, ...b.pieces] };
+  const shown = a.shown || b.shown ? unionAll([a, b].flatMap((region) => [region.box, region.shown ?? region.box])) : null;
+  return { kind: larger.kind, box: union(a.box, b.box), pieces: [...a.pieces, ...b.pieces], ...(shown ? { shown } : {}) };
 }

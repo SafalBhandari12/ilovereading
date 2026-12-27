@@ -1,10 +1,13 @@
 import { centerInside, heightOf, median, middleOf, overlap, union, unionAll, widthOf } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import { joinRegions, letterWidth, segmentText, takeInside, toRows, toSegments } from './layout.ts';
+import { breadthOf, joinRegions, letterWidth, segmentText, takeInside, toRows, toSegments, verticallyAligned } from './layout.ts';
 import type { Piece, Region, Row, Segment } from './layout.ts';
-import { endsSentence } from './text.ts';
+import { endsSentence, isFormulaNumber } from './text.ts';
 
-const captionLabel = /^(?:figure|fig\.?|table|chart|plate|scheme|diagram|listing|exhibit|abbildung|abb\.?|tabelle|tab\.|tafel|tableau|figura|tabla|cuadro)\s*(?:[A-Z]?\d+(?:[-–.]\d+)*[a-z]?|[ivx]+)(?![\p{L}\d])/iu;
+const captionLabel = /^(?:figure|fig\.?|table|chart|plate|scheme|diagram|listing|exhibit|abbildung|abb\.?|tabelle|tab\.|tafel|tableau|figura|tabla|cuadro)\s*(?:(?:[A-Z][-–.]?)?\d+(?:[-–.]\d+)*[a-z]?|[ivx]+)(?![\p{L}\d])/iu;
+
+/** The label that a table or a picture has in its title, as in "Table 4". */
+export const isTitleOfPicture = (text: string) => captionLabel.test(text);
 
 /**
  * "Figure 3: Rainfall" names a picture, while "Figure 3 shows" only speaks of it. Without
@@ -46,6 +49,26 @@ function hasStroke({ box, size, pieces }: Segment, strokes: readonly Box[]) {
     pieces.every((piece) => overlap(piece.box[0], piece.box[2], stroke[0], stroke[2]) < size * 0.3));
 }
 
+/** The ends of a diagram, which stand left and right of its arrows with nothing else in their line. */
+function isEndOf(drawing: Box, segment: Segment, segments: readonly Segment[], bodySize: number) {
+  if (heightOf(drawing) < bodySize * 2.5) return false;
+  // An arrow can lead on to another drawing in the same line, with ends of its own.
+  const isShort = ({ box, pieces }: Segment) => widthOf(box) < bodySize * 4 && pieces.length <= 6;
+  // The last word of a paragraph stands below a full line.
+  const endsParagraph = segments.some(({ box, size }) => Math.abs(box[0] - segment.box[0]) < size && widthOf(box) > bodySize * 8 &&
+    box[1] < segment.box[1] && segment.box[1] - box[3] < size * 0.8);
+  return !endsParagraph && Math.max(drawing[0] - segment.box[2], segment.box[0] - drawing[2]) < bodySize * 1.5 &&
+    overlap(segment.box[1], segment.box[3], drawing[1], drawing[3]) > heightOf(segment.box) * 0.9 &&
+    segments.every((other) => !verticallyAligned(other.box, segment.box) || isShort(other));
+}
+
+/** Numbers one above the other left of a frame are the scale of a chart, whose legend can look like a table. */
+function hasScale({ box }: Region, segments: readonly Segment[], bodySize: number) {
+  const numbers = segments.filter((segment) => axisLabel.test(segmentText(segment)) && segment.box[2] < box[0] + bodySize * 0.5 && box[0] - segment.box[2] < bodySize * 1.5 &&
+    middleOf(segment.box) > box[1] - bodySize && middleOf(segment.box) < box[3] + bodySize);
+  return new Set(numbers.map((segment) => Math.round(middleOf(segment.box)))).size >= 3;
+}
+
 /** Scales, short labels and the legend stand just outside the drawing they belong to. */
 function absorbLabels(region: Region, pieces: readonly Piece[], strokes: readonly Box[], bodySize: number) {
   const taken = new Set<Piece>();
@@ -59,11 +82,15 @@ function absorbLabels(region: Region, pieces: readonly Piece[], strokes: readonl
     }
   };
   const isNear = ({ box }: Segment, by: number) => overlap(box[0], box[2], region.box[0], region.box[2]) > -by && overlap(box[1], box[3], region.box[1], region.box[3]) > -by;
-  add(segments.filter((segment) => {
+  if (region.kind === 'table' && hasScale(region, segments, bodySize)) region.kind = 'figure';
+  if (region.kind === 'figure') add(segments.filter((segment) => {
     if (!isNear(segment, bodySize * 1.5)) return false;
     const text = segmentText(segment);
     return isScale(text) || (text.length <= 24 && segment.size <= bodySize * 0.85);
   }));
+  // A formula in the column before a table has its number close to it, while a formula that is a picture stands beside its own.
+  add(segments.filter((segment) => isEndOf(region.box, segment, segments, bodySize) && !(region.kind === 'table' && isFormulaNumber(segmentText(segment)))));
+  if (region.kind !== 'figure') return pieces.filter((piece) => !taken.has(piece));
   // The lines of a legend follow each other, below or above the drawing or between two of its parts.
   for (let found = true; found;) {
     const legend = segments.filter((segment) => isNear(segment, bodySize * 2.5) && hasStroke(segment, strokes));
@@ -139,7 +166,7 @@ export function assembleFigures(
   regions: Region[], pieces: readonly Piece[], strokes: readonly Box[], marks: readonly Box[], bodySize: number,
 ): Piece[] {
   let rest = [...pieces];
-  for (const region of regions) if (region.kind === 'figure' && !region.loss) rest = absorbLabels(region, rest, strokes, bodySize);
+  for (const region of regions) if ((region.kind === 'figure' || region.kind === 'table') && !region.loss) rest = absorbLabels(region, rest, strokes, bodySize);
   const spots = marks.map((box): Region => ({ kind: 'figure', box, pieces: [] }));
   const drawn = () => [...regions, ...spots].filter(({ kind, loss }) => !loss && kind !== 'equation');
   if (drawn().length === 0) return rest;
@@ -184,6 +211,16 @@ export function cutAtPictures(segments: readonly Segment[], regions: readonly Re
   });
 }
 
+/** The lines of a caption in reading order. Below a wide picture, a caption can stand in two columns. */
+export function readCaption(segments: readonly Segment[]): Row[] {
+  const rows = toRows(segments);
+  const starts = rows.flatMap(({ segments: own }) => own.length === 2 ? [own[1]!.box[0]] : []);
+  const start = Math.min(...starts);
+  if (starts.length < 2 || starts.some((x) => x - start > rows[0]!.size * 2)) return rows;
+  const isLeft = ({ box }: Segment) => (box[0] + box[2]) / 2 < start;
+  return [...toRows(segments.filter(isLeft)), ...toRows(segments.filter((segment) => !isLeft(segment)))];
+}
+
 /**
  * Small type close below a picture and no wider than it, or a line that names the picture. It
  * moves with the picture, so that text running around both stays whole.
@@ -197,8 +234,13 @@ export function findCaption(region: Region, segments: readonly Segment[], bodySi
   let bottom = box[3];
   for (const row of below) {
     const [first] = caption;
-    const isSmall = row.size < bodySize * 0.94;
-    if (row.box[1] - bottom > row.size * (first ? 0.6 : isCaption(row, bodySize) ? 2.5 : 1.2)) break;
+    const breadth = breadthOf([row]);
+    const isSmall = row.size < bodySize * 0.94 || (breadth !== null && breadth < 0.92);
+    const isScanned = row.segments[0]!.pieces[0]!.run.origin === 'ocr';
+    // The box of a recognized word depends on its letters. The distance of the lines does not.
+    const isNext = row.box[1] - bottom <= row.size * (first ? 0.6 : isCaption(row, bodySize) ? 2.5 : 1.2) ||
+      (isScanned && first !== undefined && middleOf(row.box) - middleOf(caption.at(-1)!.box) < first.size * 1.9);
+    if (!isNext || (first && isScanned && breadth !== null && breadth > 0.95)) break;
     if (first ? Math.abs(row.size - first.size) > first.size * (row.segments[0]!.pieces[0]!.run.origin === 'ocr' ? 0.3 : 0.06) : !isSmall && !isCaption(row, bodySize)) break;
     caption.push(row);
     bottom = row.box[3];

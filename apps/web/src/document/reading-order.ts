@@ -1,10 +1,10 @@
 import { areaOf, centerInside, heightOf, median, middleOf, overlap, overlapArea, unionAll } from './geometry.ts';
 import type { Box } from './geometry.ts';
-import { isKey, isSpaced, readFacing, usualPitches } from './facing.ts';
+import { isKey, isSpaced, readFacing, usualPitches, withOwnPitches } from './facing.ts';
 import type { Facing, Line } from './facing.ts';
 import { elementPieces, isRegion, segmentText, startsWithMark, toRows, verticallyAligned } from './layout.ts';
 import type { Element, Leaf, Row } from './layout.ts';
-import { enumerator, isRightToLeft, listMarker } from './text.ts';
+import { endsSentence, enumerator, isRightToLeft, listMarker } from './text.ts';
 
 type Sides = [left: Element[], right: Element[]];
 /** A stretch of the page from top to bottom. Without sides, nothing stands beside anything else. */
@@ -99,8 +99,7 @@ type Cut = { top: number; bottom: number; title: boolean };
  * its answers. They are looked for only where both sides stop and go on together.
  */
 function findTitles([left, right]: Sides, search: Search): Cut[] {
-  const lines = linesOf(left, search);
-  const others = linesOf(right, search);
+  const [lines, others] = withOwnPitches(linesOf(left, search), linesOf(right, search));
   const [usual] = usualPitches(lines, others);
   const bodySize = median([...lines, ...others].map(({ size }) => size));
   const isTitle = (line: Line, index: number) => {
@@ -153,6 +152,22 @@ function cutBand({ sides }: Band, cuts: readonly Cut[]): Band[] {
   return bands;
 }
 
+/**
+ * White space below two columns that end there together, such as above a list of sources that has
+ * two columns of its own. The left one stops inside a sentence, which goes on at the top of the
+ * right one, while the list below the space ends as it should.
+ */
+function findEndOfColumns(band: Band, lineHeight: number, search: Search): Cut | undefined {
+  const [left, right] = band.sides!.map((side) => linesOf(side, search)) as [Line[], Line[]];
+  if (!/^\p{Ll}/u.test(right[0]?.text ?? '') || !endsSentence(left.at(-1)?.text ?? '')) return undefined;
+  return findBreaks(band, lineHeight).find(({ bottom }) => {
+    const [before, beside] = [left, right].map((lines) => lines.filter(({ box }) => middleOf(box) < bottom)) as [Line[], Line[]];
+    const [last, next] = [before.at(-1), left[before.length]];
+    return last !== undefined && next !== undefined && beside.length > 0 && beside.length < right.length &&
+      last.text.length >= 30 && !endsSentence(last.text) && !/^\p{Ll}/u.test(next.text) && endsSentence(beside.at(-1)!.text);
+  });
+}
+
 /** One label or cell beside another is read across when both begin on the same line. */
 function readRow([left, right]: Sides, search: Search): Facing | null {
   const top = (side: Element[]) => side.reduce((a, b) => a.box[1] <= b.box[1] ? a : b).box;
@@ -195,6 +210,8 @@ function settle(band: Band, edges: Edges, lineHeight: number, search: Search): B
   if (!band.sides) return [band];
   // A frame around each side parts them more plainly than anything in the text.
   if (areFramedApart(band.sides, search)) return [{ ...band, facing: { read: 'columns', proven: true } }];
+  const end = findEndOfColumns(band, lineHeight, search);
+  if (end) return cutBand(band, [{ ...end, top: end.bottom }]).map((part) => part.sides ? { ...part, facing: { read: 'columns', proven: true } } : part);
   const whole = readSides(band.sides, edges, search);
   const wholeBand = [{ ...band, ...(whole ? { facing: whole } : {}) }];
   const titles = findTitles(band.sides, search);
@@ -238,6 +255,22 @@ function isTail([left, right]: Sides, search: Search) {
     Math.min(...after[0]!.drawn) > Math.max(...before.flatMap(({ drawn }) => drawn));
 }
 
+/**
+ * A few words between two lines that cross the gutter stand beside these lines, where the lines
+ * follow each other as closely as ever. Parted there, the text would be read around the words.
+ */
+function joinAroundLabels(groups: Element[][], crosses: (element: Element) => boolean, lineHeight: number) {
+  for (let index = groups.length - 2; index > 0; index -= 1) {
+    const [before, label, after] = [groups[index - 1]!.filter(crosses), groups[index]!, groups[index + 1]?.filter(crosses) ?? []];
+    const [last, next] = [before.at(-1), after[0]];
+    if (!last || !next || isRegion(last) || isRegion(next) || label.length === 0 || label.some(crosses)) continue;
+    const isBeside = label.every((element) => !isRegion(element) && (element.box[2] < Math.min(last.box[0], next.box[0]) || element.box[0] > Math.max(last.box[2], next.box[2])));
+    if (isBeside && Math.abs(last.segment.size - next.segment.size) < 0.6 && middleOf(next.box) - middleOf(last.box) < Math.max(lineHeight, last.segment.size * 1.2) * 1.5) {
+      groups.splice(index - 1, 3, [...groups[index - 1]!, ...label, ...groups[index + 1]!]);
+    }
+  }
+}
+
 function splitAt(elements: readonly Element[], x: number, lineHeight: number, search: Search): Gutter | null {
   // Both columns run around a picture between them, which divides neither of them.
   const isIsland = (element: Element) => isRegion(element) && ([0, 1] as const).every((side) => elements.filter((other) =>
@@ -268,7 +301,7 @@ function splitAt(elements: readonly Element[], x: number, lineHeight: number, se
     // The short last line of a spanning paragraph does not reach the gutter.
     const continues = spanning && !isRegion(element) && !isRegion(spanning) &&
       Math.abs(element.segment.size - spanning.segment.size) < 0.6 &&
-      element.box[1] - spanning.box[1] < lineHeight * 1.5 &&
+      element.box[1] - spanning.box[1] < Math.max(lineHeight, element.segment.size * 1.2) * 1.5 &&
       element.box[0] >= spanning.box[0] - element.segment.size &&
       !sorted.some((other) => other !== element && !crosses(other) &&
         isLeft(other) !== isLeft(element) && verticallyAligned(other.box, element.box));
@@ -281,6 +314,8 @@ function splitAt(elements: readonly Element[], x: number, lineHeight: number, se
     spanning = undefined;
     groups.at(-1)!.push(element);
   }
+
+  joinAroundLabels(groups, crosses, lineHeight);
 
   let facing = 0;
   let leftEdge = -Infinity;
@@ -462,7 +497,7 @@ export function hasLooseEnds({ leaves }: ReadingOrder) {
     const before = texts[index - 1]?.at(-1);
     if (!before || Math.abs(before.size - rows[0]!.size) > before.size * (isRecognized(before) ? 0.15 : 0.05)) return false;
     const [last, first] = [before.text, rows[0]!.text];
-    return (isLong(last) && isLong(first) && /^\p{Ll}{2}/u.test(first) && /[.!?]["'”’)\]]*$/.test(last)) || (/\p{Ll}[-\u00ad]$/u.test(last) && /^\p{Lu}\p{Ll}/u.test(first));
+    return (isLong(last) && isLong(first) && /^\p{Ll}{2}/u.test(first) && /[.!?]\s?["'“”‘’«»‹›)\]]*$/.test(last)) || (/\p{Ll}[-\u00ad]$/u.test(last) && /^\p{Lu}\p{Ll}/u.test(first));
   });
 }
 

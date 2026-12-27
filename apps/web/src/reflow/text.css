@@ -1,0 +1,96 @@
+/*
+ * Verse and footnotes. Measuring uses these rules too, so they are part of pagination: a line of verse
+ * is as high as any other line, and the mark of a note takes no more room than its characters.
+ */
+
+/* Each line ends where the author ended it. What does not fit goes on further in, so that it is not taken for a new line. */
+.reflow-text .reflow-verse.reflow-verse {
+  text-align: start;
+  text-indent: 0;
+}
+
+.reflow-line {
+  display: block;
+  /* A deep indent may not push the words off a narrow page. */
+  padding-inline-start: calc(min(var(--indent, 0em), 30%) + 1.75em);
+  text-indent: -1.75em;
+}
+
+/* The page before this one holds the start of the line. */
+.reflow-line-rest {
+  text-indent: 0;
+}
+
+/* The stanza goes on. Only the end of a printed page stood here. */
+.reflow-text .reflow-verse.reflow-verse-on {
+  margin-block-start: 0;
+}
+
+.reflow-note-mark {
+  position: relative;
+  border-radius: 2px;
+  color: var(--focus);
+  cursor: pointer;
+}
+
+/* The mark is tiny. The room around it can be pressed as well. */
+.reflow-note-mark::before {
+  content: '';
+  position: absolute;
+  inset: -.5em -.3em;
+}
+
+@media (pointer: coarse) {
+  .reflow-note-mark::before {
+    inset: -1.15rem;
+  }
+}
+
+.reflow-note-card {
+  position: fixed;
+  inset: auto;
+  box-sizing: border-box;
+  inline-size: min(26rem, 100vw - 1.5rem);
+  max-block-size: min(24rem, 60vh);
+  margin: 0;
+  padding: 1rem 1rem 0;
+  /* On dark paper a shadow shows nothing. */
+  border: 1px solid color-mix(in srgb, var(--ink, CanvasText) 40%, var(--paper, Canvas));
+  border-radius: var(--radius);
+  background: var(--paper, Canvas);
+  box-shadow: 0 .5rem 1.75rem rgb(0 0 0 / .22);
+  color: var(--ink, CanvasText);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.reflow-note-card:focus {
+  outline: none;
+}
+
+.reflow-note-card:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.reflow-note-card p {
+  margin: 0 0 .75rem;
+  font: 1rem/1.5 Georgia, 'Times New Roman', serif;
+  overflow-wrap: anywhere;
+}
+
+/* A long note scrolls, and the way out stays in view. */
+.reflow-note-card footer {
+  position: sticky;
+  inset-block-end: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding-block: .25rem 1rem;
+  background: inherit;
+}
+
+@media (forced-colors: active) {
+  .reflow-note-mark {
+    color: LinkText;
+  }
+}

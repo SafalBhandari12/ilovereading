@@ -19,7 +19,14 @@ export type Annotation = {
 export type ReadingMode = 'text' | 'original';
 
 /** One per book. On the original pages the locator names only the page. */
-export type ReadingPosition = { bookId: string; mode: ReadingMode; locator: Locator; updatedAt: number };
+export type ReadingPosition = {
+  bookId: string;
+  mode: ReadingMode;
+  locator: Locator;
+  updatedAt: number;
+  /** The reader has answered the advice to read the original pages of this book. */
+  adviceSeen?: true;
+};
 
 /** A write that comes after the book was deleted, perhaps in another tab, must not leave a record behind. */
 async function assertStored(transaction: IDBTransaction, bookId: string) {
@@ -55,10 +62,14 @@ export async function getPosition(bookId: string): Promise<ReadingPosition | und
   return result((await libraryDatabase()).transaction('positions').objectStore('positions').get(bookId));
 }
 
-/** Written at every move, so it does not wait for the disk each time. */
-export function savePosition(bookId: string, mode: ReadingMode, locator: Locator) {
+/** Written at every move, so it does not wait for the disk each time. Another tab may have stored the answer to the advice. */
+export function savePosition(bookId: string, mode: ReadingMode, locator: Locator, adviceSeen = false) {
   return writeLibrary(['books', 'positions'], async (transaction) => {
     await assertStored(transaction, bookId);
-    transaction.objectStore('positions').put({ bookId, mode, locator, updatedAt: Date.now() } satisfies ReadingPosition);
+    const positions = transaction.objectStore('positions');
+    const isSeen = adviceSeen || (await result<ReadingPosition | undefined>(positions.get(bookId)))?.adviceSeen;
+    positions.put({
+      bookId, mode, locator, updatedAt: Date.now(), ...(isSeen ? { adviceSeen: true } : {}),
+    } satisfies ReadingPosition);
   }, 'relaxed');
 }

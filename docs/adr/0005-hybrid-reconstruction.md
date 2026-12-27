@@ -1,6 +1,6 @@
 # 0005. Rebuild text from geometry and keep the rest as source regions
 
-**Status** Accepted for M1, revised for engine version 4 after a review with 16 real documents. Thresholds need owner approval.
+**Status** Accepted for M1, revised for engine version 4 after a review with 16 real documents and for version 7 in milestone M3. Thresholds need owner approval.
 
 Reconstruction runs in two steps. Extraction turns each PDF.js page into plain `SourcePage` data with canonical coordinates. A pure function then turns those pages into a `ReflowDocument`. It uses no DOM and no PDF.js, so digital text and OCR words follow the same path and the rules can be tested without a browser.
 
@@ -19,6 +19,12 @@ The order in which the file draws its text counts only as one sign among others.
 
 A drawing with a structure of its own stays a picture beside the text. Only plain rules, frames and flat fills are dropped, and drawings on top of a frame are judged without it. Rules that stand at the header or footer of a page do not frame a table. The legend, axis labels and caption of a chart belong to its figure. A picture that holds much prose gets `prose-in-picture`, because the reader cannot reflow it.
 
+The end of a line of verse carries meaning. A poem is therefore a text block with its line ends in the text and a list `lines`, one block for each stanza or speech. Verse has to be proven, because prose is the common case and prose cut into lines reads badly. A poem without proof is joined like prose, which is a flaw we accept and list as a limit. Numbers that count the lines in the margin are left out and quoted in `excluded`.
+
+A sign that is taller than its line, such as a sum, stays where it stands. If its place is in doubt the line becomes a picture. A table is one picture, because half a table as text misleads. A row that stands apart from its table can still be missed.
+
+Mathematics, slides and poor scans can be right in every part and still be tiring to read as text. The document then carries `advice` to open the original view first, with its reasons. The limits lie far from the novels, poems and papers that were measured. Reports made of tables pass them. It is advice for the reader and hides nothing.
+
 Slides and pages full of form fields are shown whole. Their meaning lies in the arrangement, and pieces of them read worse than the page.
 
 Every page has a ledger. Each run is in a text block, in a region, or listed as a repeated header, footer, or page number. The function throws if the numbers do not add up. Drawing that is left out is listed with a reason in `omittedGraphics`.
@@ -35,6 +41,8 @@ A warning is for text the reader sees. Doubt about a removed page number or head
 
 A line-end hyphen is removed only with evidence: the joined word appears elsewhere, one fragment is a known suffix, or a fragment of up to three letters is not a word. An earlier rule also joined any two unknown fragments. It rejoined more words, but destroyed 21 of 40 compounds in a separate check, so we dropped it. A leftover hyphen is a visible flaw, while a destroyed compound changes the text.
 
-PDF.js hides damage: it turns content that it cannot decode into an empty stream and shows a blank page. The engine asks PDF.js for copies of up to 64 pages at a time and checks there whether the content streams are complete. Shared pictures are then copied once per group and not once per page. The check stops after 5 seconds plus 50 ms per page. Pages it did not reach get `damage-unchecked`. Where a page breaks off or a picture cannot be decoded, a region with `loss` marks the place in the text.
+PDF.js hides damage: it turns content that it cannot decode into an empty stream and shows a blank page. The engine asks PDF.js for copies of up to 64 pages at a time and checks there whether the content streams are complete. Shared pictures are then copied once per group and not once per page. The check stops after 15 seconds plus 150 ms per page. The first limit, a third of this, was reached on a busy computer and then put needless notes on whole pages. Pages it did not reach get `damage-unchecked`. Where a page breaks off or a picture cannot be decoded, a region with `loss` marks the place in the text.
 
-Form entries, comments and stamps are not extracted as text. Each becomes a region with `loss: 'annotation'` at its place in reading order, and its page gets `annotations-not-in-text`. Tagged PDF structure and outlines are not used yet. The page's own rotation is used only when the text does not show its direction, because the entry is often wrong. The original page remains the reference for all of these.
+Form entries, comments and stamps are not extracted as text. Each becomes a region with `loss: 'annotation'` at its place in reading order, and its page gets `annotations-not-in-text`. Chapters come from the outline of the file when it names them, and otherwise from the headings, marked as `inferred`. Tagged PDF structure is not used yet. The page's own rotation is used only when the text does not show its direction, because the entry is often wrong. The original page remains the reference for all of these.
+
+A long book can be read before its last page is known. The engine does not patch blocks one by one, because running titles, type sizes and hyphens are judged from the whole book. It rebuilds all pages read so far at 12, 24, 48 pages and so on. Each of these parts is marked as provisional, and the last one equals the result of a single pass. This costs at most twice the time and needs no second set of rules.

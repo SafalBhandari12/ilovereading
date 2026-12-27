@@ -62,7 +62,7 @@ function isCutBy(row: Row, segments: readonly Segment[]) {
     const { box, size } = segment;
     const text = segmentText(segment);
     // Smaller type is the caption of the drawing.
-    if (!/\p{L}{2}/u.test(text) || !isBodyText(size, row.size)) return false;
+    if (!text.split(' ').some((token) => /\p{L}{2}/u.test(token) && isWordLike(token)) || !isBodyText(size, row.size)) return false;
     const gap = Math.max(box[0] - row.box[2], row.box[0] - box[2]);
     if (overlap(box[1], box[3], row.box[1], row.box[3]) > Math.min(size, row.size) * 0.5) return gap > -size && gap < row.size * 1.6;
     const isNext = Math.abs(middleOf(box) - middleOf(row.box)) < row.size * 1.8 && Math.abs(size - row.size) < row.size * 0.15;
@@ -119,6 +119,8 @@ export function showUnread(drafts: readonly Draft[], bodySize: number, isScan: b
   const joined = joinSwallowed(shown);
   const holding = joined.filter((draft) => isDrawing(draft) && holdsSentences(draft.region, bodySize)) as RegionDraft[];
   for (const { region } of holding) region.isText = 'prose';
-  const hasLost = holding.length > 0 || shown.some((draft) => draft.kind === 'text' && isBodyText(draft.size, bodySize) && !joined.includes(draft));
+  // A stamp or the few words of a label are not missed in the text.
+  const lost = shown.filter((draft) => draft.kind === 'text' && isBodyText(draft.size, bodySize) && !joined.includes(draft)).flatMap(piecesIn);
+  const hasLost = holding.length > 0 || lost.flatMap(({ text }) => text.match(/\p{L}{2,}/gu) ?? []).length >= 8;
   return { drafts: joined, hasLost };
 }
