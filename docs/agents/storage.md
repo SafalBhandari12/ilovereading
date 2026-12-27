@@ -2,7 +2,7 @@
 
 **Assignment owner** `storage`. Lead integrates and publishes.
 
-**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2), and reading pages ahead (M3). The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
+**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2), reading pages ahead (M3), and settings, a copy of the finished text and the stores of version 3 (M4). The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
 
 **Owned paths** `apps/web/src/storage/`, `tests/storage.spec.ts`, `tests/persistence.spec.ts`, `scripts/large-pdf.mjs`, `scripts/large-pdf-measure.mjs`, this file and ADR 0008. The offline setup (`apps/web/src/offline-setup.tsx`, `apps/web/build/`, `tests/offline-lab.spec.ts`) is described in [ADR 0004](../adr/0004-offline-lab-cache.md).
 
@@ -12,13 +12,17 @@ The UI never touches IndexedDB or private files. It uses these functions.
 
 | File | Use |
 | --- | --- |
-| `library-db.ts` | Record types, the `reader-library` schema (version 2) and its upgrade from version 1. |
+| `library-db.ts` | Record types, the `reader-library` schema (version 3), its upgrades, and `deleteBookData`. |
 | `idb.ts` | One lazy connection per tab or worker. Fails as `blocked` while an older tab keeps the database open, and as `newer` for a later schema. |
 | `journal.ts` | Books and imports. `deleteBookRecord` removes a book from every store in one transaction. |
 | `book-pages.ts` | Extracted pages and the resume point. `textVersions` is here. |
 | `read-pages.ts` | `readPages`, the only code that turns a PDF into text. Pages are saved one after another in order. Meanwhile only the extraction of the next page is prepared, never its recognition. |
 | `prepare-book.ts` | `prepareBook(bookId, options)`. Runs `readPages` for a stored book under a lock, from the first page that is missing or out of date. |
+| `built-texts.ts` | A copy of the finished text of a book with 40 pages or more, so that it opens fast. Safe to delete at any time. |
 | `reading.ts` | Highlights and the reading position of a book. |
+| `preferences.ts` | One settings object for each id, `reader` or `book:<id>`. The part of the app that owns an id checks its value. |
+| `assets.ts` | Reads the small files that the app keeps beside the books. |
+| `library-records.ts` | Record types of the stores that M4 added, as far as they are used. |
 | `open-stored-pdf.ts` | `openStoredPdf(id, { password?, onReadError? })` resolves to `{ fileId, promise, close, isHeavy }`. |
 | `file-store.ts`, `stores.ts` | The port for immutable files and its two adapters. |
 | `storage-jobs.ts` | `importPdf` and `checkStoredBook`, both in a worker. |
@@ -27,8 +31,11 @@ The UI never touches IndexedDB or private files. It uses these functions.
 | `persistence.ts` | Asks the browser to keep the files, once after the first added book of a visit. |
 | `stored-books.tsx`, `copy-status.tsx`, `storage-use.tsx` | The list of books in the Reader, the state of a copy, and the space in use. |
 
-- **Raise `textVersions`** when `document/extract-page.ts` or the recognition finds something else in the same file. Changes to `reconstruct.ts` need nothing, because the book is rebuilt at each opening. Both versions are 2 since M3: the extraction sees tall signs and hidden text layers, and the recognition cuts word boxes that overlap. Books stored by M2 are read again when they are opened, and their old text stays readable meanwhile. A new `extraction` version does not read pages with recognized text again. The reasons are in ADR 0010.
+- **Raise `textVersions`** when `document/extract-page.ts` or the recognition finds something else in the same file. Changes to `reconstruct.ts` need nothing, because a built text only counts for the code that built it. Both versions are 2 since M3: the extraction sees tall signs and hidden text layers, and the recognition cuts word boxes that overlap. Books stored by M2 are read again when they are opened, and their old text stays readable meanwhile. A new `extraction` version does not read pages with recognized text again. The reasons are in ADR 0010.
 - The page with index 0 also holds `outline`, the table of contents of the PDF. It is read when a pass over the pages starts at the first page.
+- Version 3 prepares stores that M5 to M8 fill, see [DATA_MODEL.md](../DATA_MODEL.md#stores-of-version-3). A new store with something about a book also belongs in `bookStores`, or deleting a book leaves it behind.
+- A built text is an asset with the id `text:<bookId>` and the kind `text`. Its key names the worker script (whose file name changes with the code), the file, the page count and the state of the pages. Any difference makes a new one. It goes with the book in the same transaction. Only a production build stores it.
+- Pictures and other small files are stored as `{ bytes, type }`, never as a `Blob`. A private WebKit window refuses a `Blob` in IndexedDB. Read the bytes before the transaction starts, or it ends while they are read.
 - A tab that is closed gives up its preparation at `pagehide`. Before that, Chromium could keep the closed tab and its lock for up to 48 seconds. Now another tab goes on after 0.4 to 1.5 seconds (12 runs).
 - `onReadError` fires when the file stops being readable while open. PDF.js would leave later requests for the same bytes waiting.
 - `isHeavy()` is true after 64 MiB have been read. PDF.js keeps what it reads, so both the preparation and the reader then open the file again.
@@ -53,7 +60,7 @@ The 1,000-page file of 2.9 MB, a production build of M2 and one of M3, one after
 | Reload the open book, until a page of text shows, s | 4.5 to 5.0 | 2.9 to 3.0 |
 | Reload the open book, until the page numbers show, s | 4.5 to 5.0 | 3.7 to 4.3 |
 
-What is left of the time is building the text from its pages, because the finished text is not stored.
+What was left of the time was building the text from its pages. Since M4 the finished text is stored for books of 40 pages or more.
 
 ### M2, 2026-12-26
 
@@ -134,6 +141,7 @@ Playwright's WebKit is not Safari, so this says little about Apple devices. In t
 - Safari, iOS, Android, low-memory devices and headed browsers. No phone was tested.
 - A tab that is still shutting down holds its lock for up to a few seconds on a busy machine. The Reader then leaves its partial copy alone, and removes it the next time it opens.
 - Browsers without Web Locks. The two-minute rule has a unit test only.
+- The very last move in WebKit. A place whose write is still under way when the page goes can be lost there. The tests wait half a second before they reload in WebKit. Chromium and Firefox finish such a write.
 - Power loss, a killed browser process, and eviction by the browser. The tests close or reload the tab.
 - A real full disk. The quota tests lower Chromium's quota.
 - Other PDFs. The large files are synthetic, with uncompressed random images. Compressed scans will cost more to decode.
@@ -141,14 +149,16 @@ Playwright's WebKit is not Safari, so this says little about Apple devices. In t
 
 ## Verification and resume point
 
-Results of M3 on 2026-12-27:
+Results of M4 on 2026-12-27:
 
 ```sh
-pnpm exec vitest run                                                        # 846 passed
+pnpm exec vitest run                                                        # 894 passed
 pnpm typecheck                                                              # clean
-READER_OUT_DIR=dist-m3 pnpm build                                           # built
-READER_OUT_DIR=dist-m3 E2E_PORT=4243 pnpm test:e2e --workers=2                # 185 passed
+READER_OUT_DIR=dist-m4 pnpm build                                           # built
+READER_OUT_DIR=dist-m4 E2E_PORT=4246 pnpm test:e2e --workers=2                # 252 passed
 ```
+
+The specs `original`, `reader-turn`, `persistence` and `reading-parts` also ran in Firefox (78 passed, 3 skipped) and in Playwright's WebKit on Windows (73 passed, 8 skipped). Each skipped test names its reason.
 
 The tests start `scripts/serve.mjs`. Run one browser suite at a time, because load alone can make them time out.
 

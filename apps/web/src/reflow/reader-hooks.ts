@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import { layoutDocument } from './layout-document';
-import type { BookLayout, FirstPages } from './layout-document';
+import type { BookLayout } from './layout-document';
 import type { OpenBook } from './open-book';
-import { bookGeometry } from './settings';
+import { bookGeometry, layoutKey } from './settings';
 import type { ReaderSettings } from './settings';
 
 function mediaStore(condition: string) {
@@ -22,6 +22,11 @@ const forcedColors = mediaStore('(forced-colors: active)');
 
 export const usePrefersReducedMotion = () => useSyncExternalStore(reducedMotion.subscribe, reducedMotion.read);
 export const useForcedColors = () => useSyncExternalStore(forcedColors.subscribe, forcedColors.read);
+
+export function useMedia(condition: string) {
+  const [store] = useState(() => mediaStore(condition));
+  return useSyncExternalStore(store.subscribe, store.read);
+}
 
 /** `quiet` changes are already visible on the page and are only announced. Problems stay until dismissed. */
 export type ReaderMessage = { text: string; kind: 'quiet' | 'brief' | 'problem' };
@@ -72,19 +77,20 @@ export function useStageSize(stage: RefObject<HTMLElement | null>) {
 /** Keeps the previous pages until the new ones are complete, so the book never goes blank. */
 export function useBookLayout(
   book: OpenBook, host: RefObject<HTMLElement | null>, stage: StageSize | null, isShown: boolean, settings: ReaderSettings,
-  start: FirstPages['place'],
+  start: { blockIndex: number; offset: number },
 ) {
   const [layout, setLayout] = useState<BookLayout | null>(null);
   const [state, setState] = useState<'ready' | 'slow' | 'error'>('ready');
-  const { size, family, leading, layout: choice } = settings;
-  const laidOut = useRef('');
+  const moves = layoutKey(settings);
+  const laidOut = useRef<{ wanted: string; book: OpenBook } | null>(null);
+  const hasLayout = layout !== null;
   const latestStart = useRef(start);
   latestStart.current = start;
 
   useEffect(() => {
     if (!stage || !host.current || !isShown) return;
-    const wanted = [stage.width, stage.height, size, family, leading, choice].join();
-    if (laidOut.current === wanted) {
+    const wanted = [stage.width, stage.height, moves].join();
+    if (laidOut.current?.wanted === wanted && laidOut.current.book === book) {
       setState('ready');
       return;
     }
@@ -99,17 +105,19 @@ export function useBookLayout(
       facts: book.facts,
       signal,
       // A long book shows the pages around the place at once. They have no numbers until all pages are known.
-      first: laidOut.current ? undefined : {
-        place: latestStart.current,
-        show: (first) => {
-          if (signal.aborted) return;
-          setLayout(first);
-          setState('slow');
+      ...(!hasLayout && {
+        first: {
+          place: latestStart.current,
+          show: (first: BookLayout) => {
+            if (signal.aborted) return;
+            setLayout(first);
+            setState('slow');
+          },
         },
-      },
+      }),
     }).then((next) => {
       if (signal.aborted) return;
-      laidOut.current = wanted;
+      laidOut.current = { wanted, book };
       setLayout(next);
       setState('ready');
     }).catch((error: unknown) => {
@@ -119,8 +127,8 @@ export function useBookLayout(
       window.clearTimeout(slow);
       controller.abort();
     };
-    // Paper and motion are left out because they do not move any text.
-  }, [book, host, stage, isShown, size, family, leading, choice]);
+    // `moves` stands for the settings. Paper and motion are not in it, because they do not move any text.
+  }, [book, host, stage, isShown, moves]);
 
   return { layout, state };
 }

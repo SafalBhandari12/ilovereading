@@ -1,6 +1,7 @@
 import { Fragment as Group, useContext, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { InlineRegion, TextBlock, TextLine, TextRange } from '../document/model';
+import type { HighlightColor } from '../storage/reading';
 import { FactsContext, SourceContext } from './book-context';
 import type { BookFacts } from './book-facts';
 import { NoteMark } from './note-mark';
@@ -9,7 +10,7 @@ import type { Fragment } from './paginate';
 import { inlineSize } from './source-geometry';
 import { renderCrop } from './source-render';
 
-export type BlockHighlight = { id: string; range: TextRange };
+export type BlockHighlight = { id: string; range: TextRange; color?: HighlightColor };
 
 const pictureNames: Record<InlineRegion['kind'], string> = { mark: 'Tick box', fraction: 'Fraction', icon: 'Small picture' };
 
@@ -142,10 +143,11 @@ function HighlightedText({ block, start, end, highlights, onHighlight }: Omit<Fr
   if (highlights.length === 0) return <TextWithPictures block={block} start={start} end={end} />;
   return splitByHighlights(block.text, start, end, highlights).map((part) => {
     const id = part.highlightIds.at(-1);
+    const highlight = highlights.find((candidate) => candidate.id === id);
     const text = <TextWithPictures key={part.start} block={block} start={part.start} end={part.start + part.text.length} />;
     return id === undefined ? text : (
       <mark
-        key={part.start} data-highlight-id={id}
+        key={part.start} data-highlight-id={id} data-color={highlight?.color ?? 'yellow'}
         onClick={(event) => {
           if (window.getSelection()?.isCollapsed !== false) onHighlight?.(id, event.currentTarget);
         }}

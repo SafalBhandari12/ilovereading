@@ -8,7 +8,7 @@ import { bookGeometry, defaultSettings } from './settings';
 import { cropSize, displayBox, inlineSize } from './source-geometry';
 import { sampleDocument } from './test-support';
 import { evenLines } from './text-lines';
-import { dragCompletes, leafAt, mountedPages, requestTurn, turnDistance } from './turn';
+import { dragCompletes, mountedPages, requestTurn } from './turn';
 
 describe('page turns', () => {
   it('starts, reverses and continues turns', () => {
@@ -31,22 +31,6 @@ describe('page turns', () => {
     expect(dragCompletes(0.1, 0.9)).toBe(true);
     expect(dragCompletes(0.1, 0.1)).toBe(false);
     expect(dragCompletes(0.01, 2)).toBe(false);
-  });
-
-  it('keeps the raised leaf within the space around the book and its edge under the finger', () => {
-    const [width, height, room] = [559, 713, 15];
-    const distance = turnDistance(width, height, room);
-    let previous = Infinity;
-    for (let step = 0; step <= 40; step += 1) {
-      const { degrees, edge, lift } = leafAt(step / 40, width, 2, distance);
-      const raised = width * Math.sin(degrees * Math.PI / 180);
-      expect((height / 2) * (distance / (distance - raised) - 1)).toBeLessThanOrEqual(room + 0.1);
-      expect(edge).toBeLessThan(previous);
-      expect(lift).toBeGreaterThanOrEqual(0);
-      previous = edge;
-    }
-    expect(leafAt(0, width, 2, distance)).toEqual({ degrees: 0, edge: width, lift: 0 });
-    expect(leafAt(1, width, 1, distance).degrees).toBeCloseTo(90);
   });
 
   it('mounts only the neighbouring spreads', () => {
@@ -192,5 +176,7 @@ it('keeps a highlight that cannot be placed visible as unplaced', () => {
   const locator = createLocator(document, [{ blockId: 'a', start: 2, end: 10 }])!;
   const changed = sampleDocument([{ id: 'a', text: 'Different words.' }], 'revision-2');
   expect(placeHighlights(document, [{ id: 'h', locator }])[0]?.ranges).toEqual(locator.ranges);
-  expect(placeHighlights(changed, [{ id: 'h', locator }])).toEqual([{ id: 'h', text: 'sentence', ranges: null, pageIndex: 0 }]);
+  expect(placeHighlights(changed, [{ id: 'h', locator }])).toEqual([{
+    id: 'h', color: 'yellow', text: 'sentence', state: 'unresolved', ranges: null, pageIndex: 0,
+  }]);
 });

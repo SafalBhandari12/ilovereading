@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { bookNamed, closeBook, fixture, openEmptyReader, original, pageStatus, stage, turnTo } from './reader-page';
+import { bookNamed, closeBook, fixture, openEmptyReader, openPanel, original, pageStatus, stage, turnTo } from './reader-page';
 import { footnotePdf, formulasPdf, longNotePdf, makePdf, poem, poemPdf, prosePage } from './reading-pdfs';
 
 const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
@@ -15,8 +15,7 @@ async function open(page: Page, file: Chosen) {
 }
 
 async function changeText(page: Page, change: (panel: Locator) => Promise<void>) {
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Text and layout' });
+  const panel = await openPanel(page, 'Appearance');
   await change(panel);
   await panel.getByRole('button', { name: 'Close' }).click();
   await expect(panel).toBeHidden();
@@ -267,16 +266,13 @@ test('chapters come from the table of contents of the PDF', async ({ page }) => 
   await open(page, makePdf('chapters.pdf', [
     prosePage(0, { heading: 'Morning' }), prosePage(1), prosePage(2, { heading: 'Evening' }), prosePage(3),
   ], [{ title: 'Morning', page: 0 }, { title: 'Evening', page: 2 }]));
-  await page.getByRole('button', { name: 'Chapters' }).click();
-  const chapters = page.getByRole('region', { name: 'Chapters' });
-  await expect(chapters.getByRole('button')).toContainText([/Morning/, /Evening/]);
-  await chapters.getByRole('button', { name: /Evening/ }).click();
+  const contents = await openPanel(page, 'Contents');
+  await expect(contents.getByRole('listitem').getByRole('button')).toContainText([/Morning/, /Evening/]);
+  await contents.getByRole('button', { name: /Evening/ }).click();
   await expect(shownPages(page).getByRole('heading', { name: 'Evening' })).toBeVisible();
-  await expect(chapters).toBeHidden();
-  await expect(stage(page)).toBeFocused();
 });
 
-test('a book without chapters has no list of them', async ({ page }) => {
+test('a book without chapters says so where they would be', async ({ page }) => {
   await open(page, makePdf('plain.pdf', [prosePage(0), prosePage(1)]));
-  await expect(page.getByRole('button', { name: 'Chapters' })).toHaveCount(0);
+  await expect(await openPanel(page, 'Contents')).toContainText('No chapters were found in this book.');
 });

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { fixture, openEmptyReader, originalStatus, pageStatus, showBook, stage } from './reader-page';
+import { closePanel, fixture, openEmptyReader, openPanel, originalStatus, pageStatus, showBook, stage } from './reader-page';
 import { writePdf } from './reflow-pdf';
 
 const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
@@ -52,11 +52,13 @@ async function open(page: Page, pages: readonly SourcePage[], lines = 40) {
 }
 
 async function setText(page: Page, larger: number, layout?: string) {
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Text and layout' });
+  // In a low window the controls leave after a pause and come back with the mouse.
+  await page.mouse.move(100, 80);
+  await page.mouse.move(120, 100);
+  const panel = await openPanel(page, 'Appearance');
   for (let step = 0; step < Math.abs(larger); step += 1) await panel.getByRole('button', { name: larger > 0 ? 'Larger text' : 'Smaller text' }).click();
   if (layout) await panel.getByRole('radio', { name: layout, exact: true }).check({ force: true });
-  await panel.getByRole('button', { name: 'Close' }).click();
+  await closePanel(panel);
 }
 
 /** Goes through the book from the start and looks at every page. */

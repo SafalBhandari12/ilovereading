@@ -4,7 +4,7 @@
 
 ## What is stored
 
-The Reader imports every PDF before it opens it. The database `reader-library` has version 2 with five stores.
+The Reader imports every PDF before it opens it. The database `reader-library` has version 2 with five stores. Version 3 is described below.
 
 | Store | Key | Record |
 | --- | --- | --- |
@@ -17,6 +17,10 @@ The Reader imports every PDF before it opens it. The database `reader-library` h
 Only pages are stored, not the finished book. The book is rebuilt from its pages at each opening. A better reconstruction therefore needs no migration and no new version. The cost is about 4 seconds for 1,000 pages on the test machine. It runs in a worker that reads the pages itself, so the tab stays responsive.
 
 **Added in M3** The database keeps version 2. The first page of a book also holds the table of contents of the PDF, as an optional field of its record. It is read again with the pages, so no upgrade step is needed. While a long book is prepared for the first time, its pages so far are built into a text that is only good for now and is never stored.
+
+**Added in M4** The database goes to version 3. The step adds every store that is planned, and only `preferences` and `assets` are used so far. M5 to M8 fill the others. A step to a new version waits until no tab uses the old one, so one step costs readers less than three. The step only adds empty stores and changes no record. Deleting a book already clears all of them. [DATA_MODEL.md](../DATA_MODEL.md#stores-of-version-3) lists them.
+
+For books of 40 pages or more the worker also keeps a copy of the finished text in the `assets` store. It is a cache and not a source: its key names the exact code and pages it was built from, anything else is ignored and replaced, and nothing refers to it. It can be deleted at any time. The reasons against storing the finished book, below, therefore do not apply to it.
 
 ## Preparing the text
 

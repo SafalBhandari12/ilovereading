@@ -13,6 +13,8 @@ export type ScrollHandle = {
 
 const overscan = 1;
 
+const hasSelection = () => window.getSelection()?.isCollapsed === false;
+
 function chunkAt(offsets: readonly number[], top: number) {
   let low = 0;
   let high = offsets.length - 2;
@@ -24,11 +26,17 @@ function chunkAt(offsets: readonly number[], top: number) {
   return Math.max(0, low);
 }
 
-export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
+/** What is on screen: from the first place to the last block, and how far down the text that is. */
+export type ScrolledTo = { place: Place; lastBlock: number; share: number };
+
+export function ScrollView({ layout, place, onPlace, onShown, onTap, renderPage, ref }: {
   layout: BookLayout;
   /** Where to start. Later changes come from scrolling and do not move the view. */
   place: Place;
-  onPlace: (place: Place, share: number) => void;
+  onPlace: (place: Place) => void;
+  onShown: (shown: ScrolledTo) => void;
+  /** A tap or click that did nothing else. */
+  onTap: () => void;
   renderPage: (page: number) => ReactNode;
   ref: Ref<ScrollHandle>;
 }) {
@@ -39,6 +47,7 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
   const [shown, setShown] = useState({ first: startChunk - overscan, last: startChunk + overscan + 1 });
   const settledTop = useRef<number | null>(null);
   const lastTop = useRef(0);
+  const pressed = useRef<{ x: number; y: number; hadSelection: boolean } | null>(null);
 
   useImperativeHandle(ref, () => ({
     scrollByScreen(direction) {
@@ -83,20 +92,29 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
   }, []);
 
   function report(element: HTMLElement) {
+    const area = element.getBoundingClientRect();
+    const edge = area.top + geometry.marginTop / 2;
+    const reach = element.scrollHeight - element.clientHeight;
+    let first: Place | null = null;
+    let lastBlock = 0;
+    for (const block of element.querySelectorAll<HTMLElement>('[data-block-index]')) {
+      const box = block.getBoundingClientRect();
+      const blockIndex = Number(block.dataset.blockIndex);
+      if (first && box.top >= area.bottom) break;
+      lastBlock = blockIndex;
+      if (first || box.bottom <= edge + 4) continue;
+      const isCut = block.dataset.blockId !== undefined && box.top < edge;
+      const offset = isCut ? offsetBelow(block, edge - box.top) : 0;
+      // Only the lower half of its last line is left. A place needs words, so it is the next block.
+      if (offset > 0 && offset >= block.textContent.length) continue;
+      first = { blockIndex, offset };
+    }
+    if (!first) return;
+    onShown({ place: first, lastBlock, share: reach > 0 ? Math.min(1, element.scrollTop / reach) : 1 });
     // Restoring the position also fires a scroll event, and must not redefine the position.
     if (settledTop.current !== null && Math.abs(settledTop.current - element.scrollTop) < 2) return;
     settledTop.current = null;
-    const edge = element.getBoundingClientRect().top + geometry.marginTop / 2;
-    const reach = element.scrollHeight - element.clientHeight;
-    for (const block of element.querySelectorAll<HTMLElement>('[data-block-index]')) {
-      const box = block.getBoundingClientRect();
-      if (box.bottom <= edge + 4) continue;
-      const blockIndex = Number(block.dataset.blockIndex);
-      const isCut = block.dataset.blockId !== undefined && box.top < edge;
-      const offset = isCut ? offsetBelow(block, edge - box.top) : 0;
-      onPlace({ blockIndex, offset }, reach > 0 ? element.scrollTop / reach : 1);
-      return;
-    }
+    onPlace(first);
   }
 
   // A long jump lands on pages that are mounted only after this render.
@@ -108,6 +126,13 @@ export function ScrollView({ layout, place, onPlace, renderPage, ref }: {
   return (
     <div
       ref={scroller} className="reflow-scroller" tabIndex={-1}
+      onPointerDown={({ clientX: x, clientY: y }) => { pressed.current = { x, y, hadSelection: hasSelection() }; }}
+      onPointerUp={({ clientX, clientY, target }) => {
+        const start = pressed.current;
+        pressed.current = null;
+        if (!start || start.hadSelection || hasSelection() || Math.hypot(clientX - start.x, clientY - start.y) > 6) return;
+        if (!(target as Element).closest('button, a, mark, [role="button"], .reflow-crop, .reflow-inline')) onTap();
+      }}
       onScroll={(event) => {
         const element = event.currentTarget;
         if (element.clientHeight === 0) return;

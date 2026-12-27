@@ -10,10 +10,11 @@ import { RecoveryNotice, StoredBooks } from '../storage/stored-books';
 import { useStorageStart } from '../storage/use-storage-start';
 import { canOpenUnstored, storedFile, temporaryFile } from './book-file';
 import type { BookFile } from './book-file';
-import { BookView } from './book-view';
-import { defaultSettings } from './settings';
-import type { ReaderSettings } from './settings';
+import { BookView, Problem } from './book-view';
+import { ReaderState, useWholeWindow } from './reader-frame';
+import { readerTexts as texts } from './reader-texts';
 import './reader.css';
+import './reader-shell.css';
 
 const samples = [
   { name: 'Sample novel', url: '/fixtures/novel.pdf' },
@@ -23,7 +24,8 @@ const samples = [
 const sampleMissing = 'The sample could not be loaded. Check your connection and try again.';
 
 type Shown =
-  | { kind: 'stored'; id: string; retry: boolean; key: number }
+  /** `greeting` is said when the book opens, for example that the file was stored already. */
+  | { kind: 'stored'; id: string; retry: boolean; greeting?: string | undefined; key: number }
   | { kind: 'temporary'; file: BookFile; key: number };
 
 /** Failures that say something about the storage and nothing about the PDF. */
@@ -42,14 +44,11 @@ export default function ReaderPanel() {
   const [added, setAdded] = useState<readonly string[]>([]);
   /** A file that could not be stored and can still be read once. */
   const [unstored, setUnstored] = useState<File | null>(null);
-  const [settings, setSettings] = useState<ReaderSettings>(() => ({
-    ...defaultSettings,
-    tone: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : defaultSettings.tone,
-  }));
+  const [isCurrent, setIsCurrent] = useState(() => viewOf(window.location.hash) === 'reader');
   const opened = useRef(shown);
   const steps = useRef(0);
 
-  const show = useCallback((next: { kind: 'stored'; id: string; retry?: boolean } | { kind: 'temporary'; file: BookFile } | null) => {
+  const show = useCallback((next: { kind: 'stored'; id: string; retry?: boolean; greeting?: string | undefined } | { kind: 'temporary'; file: BookFile } | null) => {
     steps.current += 1;
     const key = steps.current;
     const value: Shown | null = next && (next.kind === 'stored' ? { ...next, retry: next.retry ?? false, key } : { ...next, key });
@@ -65,13 +64,14 @@ export default function ReaderPanel() {
     let wasReader = viewOf(window.location.hash) === 'reader';
     const onHashChange = () => {
       const isReader = viewOf(window.location.hash) === 'reader';
+      setIsCurrent(isReader);
       const id = bookOf(window.location.hash);
       const openId = opened.current?.kind === 'stored' ? opened.current.id : null;
       if (isReader && id && id !== openId) {
         showMessage(null);
         show({ kind: 'stored', id });
       } else if (isReader && !id && openId) {
-        // “Reader” in the menu comes back to the open book. Chosen again, it leads to all books.
+        // “Reader” in the menu comes back to the open book. From the book itself this address leads to all books.
         if (wasReader) {
           showMessage(null);
           show(null);
@@ -87,17 +87,27 @@ export default function ReaderPanel() {
     return () => window.removeEventListener('hashchange', onHashChange);
   }, [show]);
 
+  const wasShown = useRef(shown !== null);
+  useEffect(() => {
+    // The list takes over from the button that is gone.
+    if (wasShown.current && !shown) (document.getElementById('stored-books') ?? fileInput.current)?.focus();
+    wasShown.current = shown !== null;
+  }, [shown]);
+
   const isCopying = activity.copying !== null;
 
   const openFile = useCallback(async (file: File) => {
     const step = steps.current;
+    const startedAt = Date.now();
     setUnstored(null);
     const result = await startImport(file);
     // Somebody who has opened another book meanwhile is not taken away from it.
     const isWaited = step === steps.current;
     if (!('failed' in result)) {
       setAdded((names) => [...names, file.name]);
-      if (isWaited) show({ kind: 'stored', id: result.id });
+      // That a book was added shows by itself. That it was here before does not.
+      const greeting = result.addedAt < startedAt ? getActivity().message?.text : undefined;
+      if (isWaited) show({ kind: 'stored', id: result.id, greeting });
     } else if (result.failed === 'unavailable' && isWaited) {
       showMessage({ tone: 'info', text: explain('unavailable', '') });
       show({ kind: 'temporary', file: temporaryFile(file) });
@@ -126,14 +136,25 @@ export default function ReaderPanel() {
     else showMessage({ tone: 'error', text: sampleMissing });
   }
 
+  /** The address of the list closes a stored book, see above. So the way back in the browser leads to this book again. */
   function close() {
     showMessage(null);
-    show(null);
-    // The list takes over from the button that is gone.
-    window.setTimeout(() => {
-      const heading = document.getElementById('stored-books') ?? fileInput.current;
-      heading?.focus();
-    }, 0);
+    if (opened.current?.kind === 'stored') window.location.hash = bookHash(null);
+    else show(null);
+  }
+
+  if (shown?.kind === 'temporary') {
+    return (
+      <BookView key={shown.key} file={shown.file} isCurrent={isCurrent} retriesFirst={false} onClose={close} onReplaced={close} />
+    );
+  }
+  if (shown && storage.state === 'ready') {
+    return (
+      <StoredBookView
+        key={shown.key} id={shown.id} isCurrent={isCurrent} retriesFirst={shown.retry} greeting={shown.greeting}
+        onClose={close} onReplaced={() => show({ kind: 'stored', id: shown.id })}
+      />
+    );
   }
 
   return (
@@ -154,7 +175,6 @@ export default function ReaderPanel() {
           {samples.map((sample) => (
             <button key={sample.url} type="button" aria-disabled={isCopying || undefined} onClick={() => void openSample(sample)}>{sample.name}</button>
           ))}
-          {shown && <button type="button" onClick={close}>Close book</button>}
         </div>
         <CopyStatus copying={activity.copying} message={activity.message} />
         {unstored && activity.message?.tone === 'error' && (
@@ -170,22 +190,10 @@ export default function ReaderPanel() {
             onDismiss={() => setIsNoticeRead(true)}
           />
         )}
-        {storage.state === 'failed' && shown?.kind !== 'temporary' && (
+        {storage.state === 'failed' && (
           <p role="alert">
             {explain(storage.code, '')} You can still read a PDF of up to 32 MB here, but nothing will be kept.
           </p>
-        )}
-        {shown?.kind === 'temporary' && (
-          <BookView
-            key={shown.key} file={shown.file} settings={settings} onSettings={setSettings} retriesFirst={false}
-            onClose={close} onReplaced={close}
-          />
-        )}
-        {shown?.kind === 'stored' && storage.state === 'ready' && (
-          <StoredBookView
-            key={shown.key} id={shown.id} retriesFirst={shown.retry} settings={settings} onSettings={setSettings}
-            onClose={close} onReplaced={() => show({ kind: 'stored', id: shown.id })}
-          />
         )}
       </section>
       {!shown && storage.state === 'starting' && <p>Looking for stored books…</p>}
@@ -207,9 +215,9 @@ type Looked = { file: BookFile } | { problem: string };
 /** Looks up the book behind an address, which may be old or from another device. */
 function StoredBookView({ id, onReplaced, ...view }: {
   id: string;
+  isCurrent: boolean;
   retriesFirst: boolean;
-  settings: ReaderSettings;
-  onSettings: (settings: ReaderSettings) => void;
+  greeting: string | undefined;
   onClose: () => void;
   onReplaced: () => void;
 }) {
@@ -220,14 +228,15 @@ function StoredBookView({ id, onReplaced, ...view }: {
   useEffect(() => {
     let isActive = true;
     getBook(id).then(
-      (book) => { if (isActive) setLooked(book ? { file: storedFile(book) } : { problem: 'This book is not stored on this device.' }); },
+      (book) => { if (isActive) setLooked(book ? { file: storedFile(book) } : { problem: texts.notHere }); },
       (error: unknown) => { if (isActive) setLooked({ problem: explain(toStorageError(error).code, 'This book') }); },
     );
     return () => { isActive = false; };
   }, [id]);
 
   const whenReplaced = useCallback(() => replaced.current(), []);
-  if (!looked) return <p role="status">Opening PDF…</p>;
-  if ('problem' in looked) return <p role="alert">{looked.problem}</p>;
+  useWholeWindow(view.isCurrent);
+  if (!looked) return <ReaderState title="" onBack={view.onClose}><p role="status">{texts.opening}</p></ReaderState>;
+  if ('problem' in looked) return <Problem title="" text={looked.problem} onBack={view.onClose} />;
   return <BookView {...view} file={looked.file} onReplaced={whenReplaced} />;
 }

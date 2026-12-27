@@ -6,13 +6,29 @@
   /* Neutral lab tokens. Panels use these instead of their own colours. */
   --surface: light-dark(#fbfaf7, #17181a);
   --surface-raised: light-dark(#ffffff, #202225);
+  /* Wells, tracks and the ground behind raised parts. */
+  --surface-sunken: light-dark(#eeece6, #101113);
+  --surface-hover: light-dark(#f2f0ea, #2b2e32);
   --text: light-dark(#1f2023, #ecebe6);
   --text-muted: light-dark(#5a5c62, #a9abb1);
   --line: light-dark(#d9d6cd, #393c41);
+  --line-strong: light-dark(#8a8c92, #72757c);
   --accent: light-dark(#1d5f5a, #7cc7bf);
   --accent-text: light-dark(#ffffff, #10211f);
+  --accent-soft: light-dark(#e0ecea, #1f3532);
   --danger: light-dark(#a02a1f, #f2a096);
+  --warning: light-dark(#7a5200, #e6bd6a);
   --radius: .375rem;
+  --radius-full: 999px;
+
+  --shadow-1: 0 1px 2px light-dark(rgb(20 30 28 / .08), rgb(0 0 0 / .4));
+  --shadow-2: 0 2px 4px light-dark(rgb(20 30 28 / .06), rgb(0 0 0 / .35)), 0 6px 16px light-dark(rgb(20 30 28 / .1), rgb(0 0 0 / .45));
+  --shadow-3: 0 8px 24px light-dark(rgb(20 30 28 / .16), rgb(0 0 0 / .6)), 0 24px 64px light-dark(rgb(20 30 28 / .18), rgb(0 0 0 / .6));
+
+  --text-small: .8125rem;
+  --text-label: .875rem;
+  /* Titles of books, in the bar and in samples. */
+  --font-book: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
 }
 
 body {

@@ -78,7 +78,7 @@ export function PreparationStrip({ preparation, hasText, newer, isOriginal, fail
       </>
     );
   } else if (isOriginal && hasText && phase === 'done') {
-    content = <p>The text is ready. Choose “Read as a book” to see it.</p>;
+    content = <p>{spoken}</p>;
   }
   return (
     <>

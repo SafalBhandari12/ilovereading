@@ -1,6 +1,7 @@
 import { AnnotationMode } from 'pdfjs-dist';
 import type { PDFDocumentProxy, PDFPageProxy, RenderTask } from 'pdfjs-dist';
 import type { NormBox } from '../document/model';
+import { depthLimit } from '../draw-limit';
 import { displayBox } from './source-geometry';
 import type { SourcePageSize } from './source-geometry';
 
@@ -28,7 +29,7 @@ async function render(
     offsetX: -xMin * natural.width * scale,
     offsetY: -yMin * natural.height * scale,
   });
-  const task: RenderTask = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE });
+  const task: RenderTask = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE, operationsFilter: depthLimit() });
   const cancel = () => task.cancel();
   signal.addEventListener('abort', cancel, { once: true });
   try {

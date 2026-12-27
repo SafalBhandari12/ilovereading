@@ -8,7 +8,7 @@ import type { TextPart, TextReply, TextRequest, TextSource } from './text-worker
 export type { BookText } from './build-text';
 export type OpenBook = BookText & { pdf: PDFDocumentProxy };
 
-/** A thousand pages take seconds, in which this tab could not even turn a page. */
+/** A thousand pages take seconds, in which this tab could not even turn a page. The worker ends by itself after it has kept a copy. */
 function buildApart(request: TextRequest, signal: AbortSignal): Promise<BuiltText | null> {
   signal.throwIfAborted();
   const worker = new Worker(new URL('./text-worker.ts', import.meta.url), { type: 'module' });
@@ -20,15 +20,16 @@ function buildApart(request: TextRequest, signal: AbortSignal): Promise<BuiltTex
     };
     worker.onerror = (event) => {
       event.preventDefault();
+      worker.terminate();
       reject(new StorageError('io', { cause: event.message }));
     };
-    cancel = () => reject(new StorageError('cancelled'));
+    cancel = () => {
+      worker.terminate();
+      reject(new StorageError('cancelled'));
+    };
     signal.addEventListener('abort', cancel, { once: true });
     worker.postMessage(request);
-  }).finally(() => {
-    signal.removeEventListener('abort', cancel);
-    worker.terminate();
-  });
+  }).finally(() => signal.removeEventListener('abort', cancel));
 }
 
 /** Builds the text of a book from its pages, or of its first pages while the others are read. Null when those hold nothing to read yet. */

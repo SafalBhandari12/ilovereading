@@ -14,3 +14,20 @@ export function useUntouched(isReading: boolean) {
   }, [isReading]);
   return isUntouched;
 }
+
+/** Whether somebody is pressing something right now. What is under the finger must not go away before the click. */
+export function usePressing() {
+  const isPressing = useRef(false);
+  useEffect(() => {
+    const press = () => { isPressing.current = true; };
+    const release = () => { isPressing.current = false; };
+    const ends = ['pointerup', 'pointercancel'] as const;
+    document.addEventListener('pointerdown', press, true);
+    for (const kind of ends) document.addEventListener(kind, release, true);
+    return () => {
+      document.removeEventListener('pointerdown', press, true);
+      for (const kind of ends) document.removeEventListener(kind, release, true);
+    };
+  }, []);
+  return isPressing;
+}
