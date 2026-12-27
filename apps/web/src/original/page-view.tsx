@@ -83,6 +83,8 @@ export function PageView({ shared: given, box, rotation, seen, distance, isDrawn
     const [px, py] = sourceBox([x, y, x, y], rotation);
     const hit = [...highlights].reverse().find(({ box: [xMin, yMin, xMax, yMax] }) => px >= xMin && px <= xMax && py >= yMin && py <= yMax);
     if (!hit) return;
+    // Otherwise it would also be a tap on the page.
+    event.stopPropagation();
     const [left, top, right, bottom] = displayBox(hit.box, rotation);
     onHighlight(hit.id, new DOMRect(
       area.left + left * area.width, area.top + top * area.height, (right - left) * area.width, (bottom - top) * area.height,

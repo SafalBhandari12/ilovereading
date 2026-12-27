@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ClipboardEvent, CSSProperties, KeyboardEvent, Ref } from 'react';
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, Ref, RefObject } from 'react';
 import type { Chapter } from '../document/chapters';
 import type { Locator, TextRange } from '../document/model';
 import { FactsContext, SourceContext } from './book-context';
@@ -62,6 +62,8 @@ type Props = {
   found: Found | null;
   /** Where the reader was before the last jump. */
   before: Locator | null;
+  /** Filled with what ends a turn under way. Whoever leads to another place calls it first. */
+  endTurn: RefObject<(() => void) | null>;
   onLeave: () => void;
   onReturn: () => void;
   onShown: (shown: ShownText) => void;
@@ -76,7 +78,7 @@ type Props = {
 
 /** The text of an open book on its pages, and the bar that says where in it the reader is. */
 export const Reader = memo(function Reader({
-  book, isActive, settings, jumps, position, onPosition, marks, chapters, found, before,
+  book, isActive, settings, jumps, position, onPosition, marks, chapters, found, before, endTurn,
   onLeave, onReturn, onShown, onLayout, onTap, onOriginal, onPlaceLost, menuFor, ref,
 }: Props) {
   const { document: text, pdf, facts, soFar } = book;
@@ -106,8 +108,12 @@ export const Reader = memo(function Reader({
   const resolved = useMemo(() => position && resolvePosition(text, position), [position, text]);
   const place = useMemo<Place>(() => {
     const blockIndex = resolved ? indexById.get(resolved.range.blockId) : undefined;
-    return resolved && blockIndex !== undefined ? { blockIndex, offset: resolved.range.start } : { blockIndex: 0, offset: 0 };
-  }, [resolved, indexById]);
+    if (resolved && blockIndex !== undefined) return { blockIndex, offset: resolved.range.start };
+    // A page without any text lies between two others, and not at the start of the book.
+    const pageIndex = position?.source[0]?.pageIndex ?? 0;
+    const next = blocks.findIndex(({ sources }) => sources.some((source) => source.pageIndex >= pageIndex));
+    return { blockIndex: Math.max(0, next === -1 && !soFar ? blocks.length - 1 : next), offset: 0 };
+  }, [resolved, indexById, position, blocks, soFar]);
 
   const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings, place);
 
@@ -260,6 +266,7 @@ export const Reader = memo(function Reader({
     return (isForPages && hold(pressed)) || takeKey(pressed);
   }
   useImperativeHandle(ref, () => ({ onKey: handleKey, focus: focusStage }));
+  useImperativeHandle(endTurn, () => () => turns.current?.finish());
 
   // Lines that continue on the next page would otherwise be copied as separate paragraphs.
   function onCopy(event: ClipboardEvent<HTMLDivElement>) {

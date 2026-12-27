@@ -68,6 +68,8 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   const leftAt = useRef(-Infinity);
   const latestPosition = useRef(position);
   latestPosition.current = position;
+  /** A page that is going over would land after the jump and undo it, so every way to another place ends it first. */
+  const endTurn = useRef<(() => void) | null>(null);
 
   // The longest text knows best, also while it waits to be shown. It can take back what a part said.
   const latestAdvice = (newer ?? text)?.advice ?? null;
@@ -76,6 +78,7 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   const canRead = reaches(original.pageIndex) || original.from === original.pageIndex;
 
   const leave = useCallback(() => {
+    endTurn.current?.();
     const now = performance.now();
     const isNewSearch = now - leftAt.current > sameSearchMs;
     leftAt.current = now;
@@ -89,6 +92,7 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   }, [before]);
 
   const jumpInText = useCallback((locator: Locator) => {
+    endTurn.current?.();
     move('text', locator);
     setJumps((count) => count + 1);
   }, [move]);
@@ -102,6 +106,7 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
 
   /** Coming straight back leads to the same words. */
   const leaveText = useCallback((shown: Shown) => {
+    endTurn.current?.();
     showPage({ ...shown, from: shown.pageIndex });
     textPlace.current = { locator: latestPosition.current?.locator ?? null, pageIndex: shown.pageIndex };
     if (isAdvised) answerAdvice();
@@ -163,6 +168,12 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   const showOriginal = useCallback(
     (pageIndex: number, isLarge: boolean) => leaveText({ pageIndex, isLarge, place: null }), [leaveText],
   );
+  /** The original of what is being read, and not of all that is on screen. `first` is for a book without a place. */
+  const showOriginalHere = useCallback((first: number) => {
+    endTurn.current?.();
+    const locator = latestPosition.current?.locator;
+    showOriginal(locator ? pageOf(locator) : first, false);
+  }, [showOriginal]);
 
   useEffect(() => {
     if (!canRead || mode !== 'original' || hasStarted.current) return;
@@ -192,6 +203,8 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   }, [move, onMoved]);
 
   const onPosition = useCallback((locator: Locator) => {
+    // The next step may come before React has rendered this one.
+    latestPosition.current = { mode: 'text', locator };
     move('text', locator);
     onMoved();
   }, [move, onMoved]);
@@ -203,7 +216,7 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   }, [before, jumpInText]);
 
   return {
-    mode, original, canRead, advice, latestAdvice, readPage, isUntouched, jumps, found, before, keepText, onPage, onPosition, onStarted, showText, showOriginal, goTo, leave, goBack,
+    mode, original, canRead, advice, latestAdvice, readPage, isUntouched, jumps, found, before, keepText, onPage, onPosition, onStarted, showText, showOriginal, showOriginalHere, goTo, leave, goBack, endTurn,
     /** For the text, also while the original pages are shown and it waits hidden. */
     textPosition: mode === 'text' ? position?.locator ?? null : textPlace.current?.locator ?? null,
   };

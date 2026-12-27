@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { KeyboardEvent, MouseEvent } from 'react';
 import type { NormBox } from '../document/model';
 import { pagesBeside, rotationOf } from './layout';
 import type { PageBox } from './layout';
@@ -24,11 +24,13 @@ const reportMs = 150;
 const messageMs = 6000;
 const narrow = '(max-width: 40rem)';
 
+const hasSelection = () => document.getSelection()?.isCollapsed === false;
+
 /** The pages of the PDF as they are. Only those near the screen are in memory. */
 export function OriginalView(props: OriginalViewProps) {
   const {
     pdf, pageIndex, startsLarge, highlights, onPage, onStarted, document: book,
-    pageText, place, onSelection, onSelectionEnd, onHighlight, settings, onSettings,
+    pageText, place, onSelection, onSelectionEnd, onHighlight, onTap, onPreviews, settings, onSettings,
   } = props;
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -43,6 +45,19 @@ export function OriginalView(props: OriginalViewProps) {
     const hide = window.setTimeout(() => setMessage(''), messageMs);
     return () => window.clearTimeout(hide);
   }, [message]);
+
+  useEffect(() => {
+    if (!hasThumbnails) return;
+    onPreviews?.(true);
+    return () => onPreviews?.(false);
+  }, [hasThumbnails, onPreviews]);
+
+  const pressed = useRef<{ x: number; y: number; hadSelection: boolean } | null>(null);
+  function onClick({ clientX, clientY, target }: MouseEvent<HTMLElement>) {
+    const start = pressed.current;
+    if (!start || start.hadSelection || hasSelection() || Math.hypot(clientX - start.x, clientY - start.y) > 6) return;
+    if (!(target as Element).closest('button, a')) onTap?.();
+  }
 
   const reported = useRef(pageIndex);
   const timer = useRef(0);
@@ -183,7 +198,7 @@ export function OriginalView(props: OriginalViewProps) {
     if (view.layout === 'scroll') return false;
     const isDown = key === 'PageDown' || (key === ' ' && !shiftKey);
     if (!isDown && key !== 'PageUp' && key !== ' ') return false;
-    const canScroll = isDown ? element.scrollTop + element.clientHeight < element.scrollHeight - 1 : element.scrollTop > 0;
+    const canScroll = layout !== null && (isDown ? element.scrollTop < layout.rest.to - 1 : element.scrollTop > layout.rest.from + 1);
     if (canScroll) return false;
     turnPage(isDown ? 1 : -1);
     return true;
@@ -223,7 +238,8 @@ export function OriginalView(props: OriginalViewProps) {
         )}
         <div
           ref={scroller} className="original-scroll" data-view-focus tabIndex={0} role="group" aria-label={texts.area(current + 1)}
-          data-layout={view.layout}
+          data-layout={view.layout} onClick={onClick}
+          onPointerDown={({ clientX: x, clientY: y }) => { pressed.current = { x, y, hadSelection: hasSelection() }; }}
         >
           {layout && sizes && area ? (
             <div className="original-content" style={{ width: layout.width, height: layout.height }}>

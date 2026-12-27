@@ -88,8 +88,11 @@ export function BookShell({
   const hasForcedColors = useForcedColors();
   const fullscreen = useFullscreen();
   const isFull = fullscreen.state !== 'off';
-  const isAuto = isText && (settings.controls === 'auto' || isFull || isLow);
-  const controls = useControls(root, { isAuto, isHeld: panel !== null });
+  const [hasPreviews, setHasPreviews] = useState(false);
+  const isAuto = settings.controls === 'auto' || isFull || isLow;
+  const controls = useControls(root, { isAuto, isHeld: panel !== null || hasPreviews });
+  // Original pages have no margin that bars could lie on. Beside something that keeps the bars they get the room between them.
+  const isOver = isAuto && (isText || !(hasPreviews || (panel !== null && !isNarrow)));
 
   useEffect(() => { if (!isCurrent) closeTurnSound(); }, [isCurrent]);
   useEffect(() => closeTurnSound, []);
@@ -187,7 +190,7 @@ export function BookShell({
     ...(file.id === null ? [{ id: 'unstored', body: <p>{texts.notStored}</p> }] : []),
     ...(advice ? [{
       id: 'advice', canDismiss: false,
-      body: isText ? <AdviceStrip text={advice.text} onOriginal={() => view.showOriginal(view.readPage, false)} onKeep={keepText} />
+      body: isText ? <AdviceStrip text={advice.text} onOriginal={() => view.showOriginalHere(view.readPage)} onKeep={keepText} />
         : <p>{advice.text} {bookTexts.originalFirst}</p>,
     }] : []),
   ].filter(({ id }) => !dismissed.has(id));
@@ -233,7 +236,7 @@ export function BookShell({
   return (
     <ReaderFrame
       ref={root} tone={settings.tone === 'custom' ? (isDark ? 'dark' : 'light') : settings.tone} style={colours} onKeyDown={onKeyDown}
-      data-controls={isAuto ? 'auto' : 'always'} data-bare={controls.isShown ? undefined : true} data-panel={panel ? true : undefined}
+      data-controls={isOver ? 'auto' : 'always'} data-bare={controls.isShown ? undefined : true} data-panel={panel ? true : undefined}
       data-mode={mode ?? undefined}
     >
       <ReaderToolbar
@@ -241,7 +244,7 @@ export function BookShell({
         onMode={(next) => {
           if (next === mode) focusBook();
           else if (next === 'text') view.showText(true);
-          else view.showOriginal(shownText.pdfPages[0] ?? 0, false);
+          else view.showOriginalHere(shownText.pdfPages[0] ?? 0);
         }}
         tools={tools} panel={panel?.name ?? null} onPanel={toggleTool} buttons={buttons}
         fullscreen={{ isOn: isFull, onToggle: () => { void toggleFullscreen(); } }}
@@ -282,7 +285,7 @@ export function BookShell({
         <Reader
           key={textVersion} ref={reader} book={book} isActive={isText} settings={settings}
           jumps={view.jumps} position={view.textPosition} onPosition={view.onPosition} marks={placed} chapters={chapters}
-          found={view.found} before={view.before} onLeave={view.leave} onReturn={view.goBack}
+          found={view.found} before={view.before} endTurn={view.endTurn} onLeave={view.leave} onReturn={view.goBack}
           onShown={setShownText} onLayout={onLayout} onTap={onTap} onOriginal={view.showOriginal}
           onPlaceLost={onPlaceLost} menuFor={actionsFor}
         />
@@ -293,7 +296,7 @@ export function BookShell({
             pdf={pdf} pageIndex={original.pageIndex} startsLarge={original.isLarge} place={original.place}
             highlights={pageHighlights} document={document_} pageText={pageText} onPage={view.onPage} onStarted={view.onStarted}
             onSelection={originalMenu.onSelection} onSelectionEnd={originalMenu.onSelectionEnd} onHighlight={originalMenu.onHighlight}
-            settings={control.original} onSettings={control.onOriginal}
+            settings={control.original} onSettings={control.onOriginal} onTap={onTap} onPreviews={setHasPreviews}
           />
         </div>
       )}

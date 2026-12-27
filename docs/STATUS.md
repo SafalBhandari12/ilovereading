@@ -32,6 +32,8 @@ An open book has the whole window, its pages fold when they are turned, and the 
 
 Windows 10, Node 24.22.1, 2026-12-27: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 894 passed, `pnpm test:e2e` in Chromium 161 252 passed in one run. The specs `original`, `reader-turn`, `persistence` and `reading-parts` also ran in Firefox (78 passed, 3 skipped) and in Playwright's WebKit on Windows (73 passed, 8 skipped). Each skipped test names its reason.
 
+After the repair of six review findings (jumps during a turn, the place in both views, bars over the original pages, a damaged copy of the text, the page bar in a low window), same PC and day: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 895 passed, `pnpm test:e2e` in Chromium 270 passed in three parts. The new tests also passed five times in a row there. The specs `reader-jumps`, `reader-views`, `reading-parts` and `original` also ran in Firefox (58 passed, 3 skipped, each names its reason). WebKit was not run again. A later repair took away the empty strip that a notice left over the original pages when the bars leave. Its new test passed five times and fails without the repair; `reader-views` and `original` were run again after it, 37 passed in Chromium, and `pnpm test` passed again with 895.
+
 Not proven: Safari, real phones and tablets, screen readers. A page turn runs at 60 frames a second on an Intel UHD 620, and at 15 to 20 without a graphics card. In WebKit a page turned at the very moment of a reload can be forgotten.
 
 ## M3 reconstruction

@@ -4,6 +4,8 @@ import type { OriginalLayout, OriginalZoom } from './types';
 /** Points of a page after the page's own rotation. */
 export type PageSize = { width: number; height: number; rotation: number };
 export type Area = { width: number; height: number };
+/** How much of the area lies under bars at its two ends while these are shown. */
+export type Covered = { top: number; bottom: number };
 /** Where a page lies in the scrolled content, in CSS pixels, and how many of them a point takes. */
 export type PageBox = { pageIndex: number; left: number; top: number; width: number; height: number; scale: number };
 
@@ -69,12 +71,18 @@ export type ViewLayout = {
   boxOf: (pageIndex: number) => PageBox | null;
   /** Pages that touch this part of the content, in order. */
   pagesBetween: (top: number, bottom: number) => number[];
+  /**
+   * How far the content is scrolled at its beginning and at its end. Beyond them is only the empty room
+   * that lets the first and the last lines come out from under the bars.
+   */
+  rest: { from: number; to: number };
 };
 
 export type LayoutRequest = {
   pageCount: number;
   sizeOf: (pageIndex: number) => PageSize;
   area: Area;
+  covered?: Covered | undefined;
   zoom: ViewZoom;
   turns: number;
   layout: OriginalLayout;
@@ -82,11 +90,17 @@ export type LayoutRequest = {
   pageIndex: number;
 };
 
+const nothing: Covered = { top: 0, bottom: 0 };
+
+function restOf(height: number, area: Area, covered: Covered) {
+  return { from: covered.top, to: Math.max(covered.top, height - covered.bottom - area.height) };
+}
+
 export function layOut(request: LayoutRequest): ViewLayout {
   return request.layout === 'scroll' ? layOutColumn(request) : layOutSpread(request);
 }
 
-function layOutColumn({ pageCount, sizeOf, area, zoom, turns }: LayoutRequest): ViewLayout {
+function layOutColumn({ pageCount, sizeOf, area, covered = nothing, zoom, turns }: LayoutRequest): ViewLayout {
   const tops = new Float64Array(pageCount + 1);
   const room = { width: area.width - 2 * edge, height: area.height - 2 * edge };
   const measure = (pageIndex: number) => {
@@ -95,7 +109,7 @@ function layOutColumn({ pageCount, sizeOf, area, zoom, turns }: LayoutRequest): 
     return { scale, width: Math.max(1, Math.round(size.width * scale)), height: Math.max(1, Math.round(size.height * scale)) };
   };
   let widest = 0;
-  let top = edge;
+  let top = covered.top + edge;
   for (let index = 0; index < pageCount; index += 1) {
     const { width, height } = measure(index);
     tops[index] = top;
@@ -103,9 +117,10 @@ function layOutColumn({ pageCount, sizeOf, area, zoom, turns }: LayoutRequest): 
     widest = Math.max(widest, width);
   }
   tops[pageCount] = top;
-  const content = { width: Math.max(area.width, widest + 2 * edge), height: Math.max(area.height, top - gap + edge) };
+  const column = top - gap + edge - covered.top;
+  const content = { width: Math.max(area.width, widest + 2 * edge), height: Math.max(area.height, column) + covered.top + covered.bottom };
   // Few low pages stand in the middle.
-  const shift = Math.max(0, (area.height - (top - gap + edge)) / 2);
+  const shift = Math.max(0, (area.height - column) / 2);
 
   const boxOf = (pageIndex: number) => {
     if (pageIndex < 0 || pageIndex >= pageCount) return null;
@@ -114,6 +129,7 @@ function layOutColumn({ pageCount, sizeOf, area, zoom, turns }: LayoutRequest): 
   };
   return {
     ...content,
+    rest: restOf(content.height, area, covered),
     boxOf,
     pagesBetween(from, to) {
       let low = 0;
@@ -133,7 +149,7 @@ function layOutColumn({ pageCount, sizeOf, area, zoom, turns }: LayoutRequest): 
   };
 }
 
-function layOutSpread({ pageCount, sizeOf, area, zoom, turns, layout, pageIndex }: LayoutRequest): ViewLayout {
+function layOutSpread({ pageCount, sizeOf, area, covered = nothing, zoom, turns, layout, pageIndex }: LayoutRequest): ViewLayout {
   const pages = pagesBeside(pageIndex, pageCount, layout);
   const columns = layout === 'double' ? 2 : 1;
   const room = { width: (area.width - 2 * edge - (columns - 1) * spine) / columns, height: area.height - 2 * edge };
@@ -145,23 +161,29 @@ function layOutSpread({ pageCount, sizeOf, area, zoom, turns, layout, pageIndex 
   const total = sizes.reduce((sum, { width }) => sum + width, 0) + (sizes.length - 1) * spine;
   const tallest = Math.max(...sizes.map(({ height }) => height));
   const width = Math.max(area.width, total + 2 * edge);
-  const height = Math.max(area.height, tallest + 2 * edge);
+  const inner = Math.max(area.height, tallest + 2 * edge);
+  const height = inner + covered.top + covered.bottom;
   let left = Math.round((width - total) / 2);
   const boxes = sizes.map((size, index) => {
-    const box = { pageIndex: pages[index]!, left, top: Math.round((height - size.height) / 2), ...size };
+    const box = { pageIndex: pages[index]!, left, top: covered.top + Math.round((inner - size.height) / 2), ...size };
     left += size.width + spine;
     return box;
   });
   return {
     width,
     height,
+    rest: restOf(height, area, covered),
     boxOf: (index) => boxes.find((box) => box.pageIndex === index) ?? null,
     pagesBetween: (from, to) => boxes.filter((box) => box.top < to && box.top + box.height > from).map((box) => box.pageIndex),
   };
 }
 
 /** A point of a page, 0 to 1 on the page as shown, and where in the window onto the pages it is. */
-export type Anchor = { pageIndex: number; x: number; y: number; viewX: number; viewY: number };
+export type Anchor = {
+  pageIndex: number; x: number; y: number; viewX: number; viewY: number;
+  /** The view stays within the ends of the content, unless the reader has scrolled beyond them. */
+  isWithin?: boolean;
+};
 
 /** What lies at a point of the view, or nearest to it. */
 export function anchorAt(layout: ViewLayout, scroll: { left: number; top: number }, viewX: number, viewY: number): Anchor | null {
@@ -173,21 +195,24 @@ export function anchorAt(layout: ViewLayout, scroll: { left: number; top: number
   );
   const box = boxes.sort((a, b) => distance(a) - distance(b))[0];
   if (!box) return null;
-  return { pageIndex: box.pageIndex, x: (x - box.left) / box.width, y: (y - box.top) / box.height, viewX, viewY };
+  const isWithin = scroll.top >= layout.rest.from - 1 && scroll.top <= layout.rest.to + 1;
+  return { pageIndex: box.pageIndex, x: (x - box.left) / box.width, y: (y - box.top) / box.height, viewX, viewY, isWithin };
 }
 
 /** The scroll position that puts an anchor back where it was. */
-export function scrollFor(layout: ViewLayout, { pageIndex, x, y, viewX, viewY }: Anchor): { left: number; top: number } | null {
+export function scrollFor(layout: ViewLayout, { pageIndex, x, y, viewX, viewY, isWithin }: Anchor): { left: number; top: number } | null {
   const box = layout.boxOf(pageIndex);
-  return box && { left: box.left + x * box.width - viewX, top: box.top + y * box.height - viewY };
+  if (!box) return null;
+  const top = box.top + y * box.height - viewY;
+  return { left: box.left + x * box.width - viewX, top: isWithin ? Math.min(layout.rest.to, Math.max(layout.rest.from, top)) : top };
 }
 
 /** The page that takes most of the view. Both ends of the book count as its first and last page. */
 export function mainPage(layout: ViewLayout, scrollTop: number, area: Area): number | null {
   const pages = layout.pagesBetween(scrollTop, scrollTop + area.height);
   if (pages.length === 0) return null;
-  if (scrollTop <= 1) return pages[0]!;
-  if (scrollTop + area.height >= layout.height - 1) return pages.at(-1)!;
+  if (scrollTop <= layout.rest.from + 1) return pages[0]!;
+  if (scrollTop >= layout.rest.to - 1) return pages.at(-1)!;
   let best = { pageIndex: pages[0]!, shown: 0 };
   for (const pageIndex of pages) {
     const box = layout.boxOf(pageIndex)!;
