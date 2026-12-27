@@ -20,14 +20,22 @@ export type BookDetails = {
   collectionIds: string[];
   tagIds: string[];
   lastOpenedAt: number | null;
+  /** The last write of any kind, also by the app itself. It says nothing about what the reader did. */
   updatedAt: number;
+  /**
+   * When the reader chose each of these, also when they emptied it. A field without a time was never
+   * chosen, or by a version that did not write this down. Then its value tells: a set one was chosen.
+   */
+  changedAt?: Partial<Record<OwnField, number>>;
 };
 
+/** What the app never changes by itself once the reader chose it. */
+export type OwnField = 'title' | 'author' | 'isFavorite' | 'status' | 'cover';
 export type ReadingStatus = 'unread' | 'reading' | 'finished';
 
 export type Collection = { id: string; name: string; createdAt: number; updatedAt: number };
 /** `key` is the name in one spelling, so that “Poetry” and “poetry ” are the same tag. */
-export type Tag = { id: string; name: string; key: string; createdAt: number };
+export type Tag = { id: string; name: string; key: string; createdAt: number; /** Set when it was renamed. */ updatedAt?: number };
 
 /** One stretch of reading. `activeMs` leaves out pauses. */
 export type ReadingSession = {
@@ -77,7 +85,7 @@ export const noteDraftPreference = (bookId: string, annotationId: string | null)
 /** Small files: covers, and the reader's own pictures and sounds. */
 export type Asset = {
   id: string;
-  /** A `text` is the built text of a book, see built-texts.ts. It is safe to delete. */
+  /** A `text` is the built text of a book, see built-texts.ts. It is safe to delete and never belongs in a backup. */
   kind: 'cover' | 'scene' | 'text';
   /** Set for files that go when the book goes. */
   bookId?: string;
@@ -91,5 +99,6 @@ export type StoredAsset = Omit<Asset, 'blob'> & ({ bytes: ArrayBuffer; type: str
 /** Built from the pages of a book and safe to delete. The search owns the shape of `value`. */
 export type SearchPart = { bookId: string; part: number; value: unknown };
 
+export type BackupRecord = { id: string; at: number; kind: 'full' | 'notes'; status: 'saved' | 'started'; size: number | null };
 /** Kept beside the drafts, see waiting-files.ts. */
 export type WaitingFiles = { id: string; names: string[]; startedAt: number; updatedAt: number };

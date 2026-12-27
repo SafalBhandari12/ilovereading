@@ -57,6 +57,13 @@
   color: var(--accent);
 }
 
+/* Below everything else, with some room when the window is low. */
+.shell-foot {
+  display: grid;
+  margin-block-start: auto;
+  padding-block-start: var(--space-4);
+}
+
 /* Books are being added while another view is shown. */
 .shell-busy {
   inline-size: .5rem;
@@ -142,6 +149,10 @@ main .shell-failure {
     padding: var(--space-1) var(--space-1) env(safe-area-inset-bottom);
     border-inline-end: 0;
     border-block-start: 1px solid var(--line);
+  }
+
+  .shell-foot {
+    display: none;
   }
 
   .shell-nav ul {

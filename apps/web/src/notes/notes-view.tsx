@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { goToPlace } from '../go-to';
 import { changeAnnotation, deleteAnnotation, restoreAnnotation } from '../storage/reading';
+import { ExportSection } from './export-section';
 import { NoteFilters } from './note-filters';
 import { filterNotes, groupByBook, noFilter } from './note-items';
 import './notes.css';
@@ -41,6 +42,13 @@ export default function NotesView() {
       {notes && !isEmpty && (
         <>
           <NoteFilters filter={{ ...filter, bookId }} books={books} shown={shownCount} total={notes.items.length} onChange={setFilter} />
+          <ExportSection
+            title={bookId && titleOf(bookId)} about={bookId ? texts.exportBook(titleOf(bookId)) : texts.exportAll}
+            load={() => groups.filter((group) => bookId === null || group.bookId === bookId).map((group) => {
+              const { title = texts.unknownBook, author = null, pageCount = null, sha256 = null } = labelOf(group.bookId) ?? {};
+              return { title, author, pageCount, sha256, annotations: group.items.map(({ annotation }) => annotation) };
+            })}
+          />
           {shown.map((group) => (
             <section key={group.bookId} aria-labelledby={`notes-${group.bookId}`}>
               <h3 id={`notes-${group.bookId}`}>{titleOf(group.bookId)}</h3>

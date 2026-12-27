@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Annotation } from '../storage/reading';
+import { exportName, notesAsJson, notesAsMarkdown } from './export-notes';
+import type { NotesFile } from './export-notes';
 import { filterNotes, groupByBook, kindOf, noFilter, shorten, sortByPlace, wordsOf } from './note-items';
 
 let count = 0;
@@ -68,5 +70,44 @@ describe('note items', () => {
 
   it('shortens between whole characters', () => {
     expect(shorten('a \u{1F600}\u{1F600} b', 3)).toBe('a \u{1F600}…');
+  });
+});
+
+describe('export', () => {
+  const book = {
+    title: 'On *Growth*', author: 'D. Thompson', pageCount: 9, sha256: 'abc',
+    annotations: [
+      note({ page: 2, quote: '# not a title\n1. not a list', note: 'First line\nsecond <b>', color: 'green', createdAt: 0, updatedAt: 0 }).annotation,
+      note({ kind: 'bookmark', page: 0, quote: '', createdAt: 0, updatedAt: 0 }).annotation,
+    ],
+  };
+
+  it('ends a bookmark at a whole word in Markdown, and keeps the record in JSON', () => {
+    const { annotation } = note({ kind: 'bookmark', quote: 'who did not h' });
+    annotation.locator.quote.suffix = 'urry home.';
+    const books = [{ ...book, annotations: [annotation] }];
+    expect(notesAsMarkdown(books, 'today')).toContain('> who did not…');
+    expect((JSON.parse(notesAsJson(books, 0)) as NotesFile).books[0]!.notes[0]!.quote).toBe('who did not h');
+  });
+
+  it('writes Markdown that keeps the words of the book as words', () => {
+    expect(notesAsMarkdown([book], '2026-12-26')).toBe([
+      '# Notes and highlights', '', 'Exported on 2026-12-26', '', '## On \\*Growth\\*', '', 'By D. Thompson', '',
+      '**Page 1 · Bookmark**', '', '**Page 3 · Note · Green**', '', '> \\# not a title', '> 1\\. not a list', '', 'First line  ', 'second \\<b\\>', '',
+    ].join('\n'));
+  });
+
+  it('writes JSON with a version and everything needed to find the place again', () => {
+    const file = JSON.parse(notesAsJson([book], 0)) as NotesFile;
+    expect(file).toMatchObject({ format: 'reader-notes', version: 1, exportedAt: '1970-01-01T00:00:00.000Z' });
+    expect(file.books[0]).toMatchObject({ title: 'On *Growth*', sha256: 'abc' });
+    expect(file.books[0]!.notes[1]).toMatchObject({ kind: 'note', page: 3, color: 'green', note: 'First line\nsecond <b>', locator: book.annotations[0]!.locator });
+    expect(file.books[0]!.notes[0]).toMatchObject({ kind: 'bookmark', note: null, color: null });
+  });
+
+  it('makes file names that every system takes', () => {
+    expect(exportName('What? A/B: "C".', '2026-12-26', 'md')).toBe('Notes - What A B C - 2026-12-26.md');
+    expect(exportName(null, '2026-12-26', 'json')).toBe('Notes - all books - 2026-12-26.json');
+    expect(exportName('???', '2026-12-26', 'json')).toBe('Notes - Book - 2026-12-26.json');
   });
 });

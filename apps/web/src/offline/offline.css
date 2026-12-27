@@ -1,0 +1,130 @@
+.offline {
+  max-inline-size: 46rem;
+}
+
+.offline h3 {
+  margin: var(--space-4) 0 var(--space-2);
+}
+
+.offline p {
+  margin-block: var(--space-2);
+}
+
+.offline dl {
+  margin-block: var(--space-2) var(--space-3);
+}
+
+.offline .controls {
+  margin-block: var(--space-3);
+}
+
+.offline-total {
+  font-weight: 600;
+}
+
+.offline-total dd {
+  color: var(--text);
+}
+
+.offline-muted {
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.offline-part {
+  margin-block-start: var(--space-5);
+  padding-block-start: var(--space-1);
+  border-block-start: 1px solid var(--line);
+}
+
+.offline-part[data-ready] {
+  padding: var(--space-1) var(--space-4);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+}
+
+.offline-progress {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-4);
+  margin-block: var(--space-3);
+}
+
+.offline-progress progress {
+  flex: 1 1 14rem;
+  min-inline-size: 0;
+}
+
+.offline-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  box-sizing: border-box;
+  min-block-size: 2rem;
+  padding: var(--space-1) var(--space-3);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-full);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.offline-chip:hover {
+  border-color: var(--text-muted);
+  color: var(--text);
+}
+
+.offline-chip svg {
+  flex: none;
+  inline-size: 1rem;
+  block-size: 1rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.offline-chip[data-state='ready'] svg {
+  color: var(--accent);
+}
+
+.offline-chip[data-state='update'] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.offline-chip[data-state='damaged'] {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+  color: var(--text);
+}
+
+@media (pointer: coarse) {
+  .offline-chip {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* In the narrow rail of the menu, like the entries above it. */
+@media (max-width: 64rem) {
+  .offline-chip {
+    flex-direction: column;
+    gap: var(--space-1);
+    padding: var(--space-2) var(--space-1);
+    border-radius: var(--radius);
+    font-size: .75rem;
+    text-align: center;
+  }
+}
+
+/* The bar of a phone has no room. The settings say the same, and an update starts when the app was closed. */
+@media (max-width: 40rem) {
+  .offline-chip {
+    display: none;
+  }
+}

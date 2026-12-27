@@ -39,7 +39,7 @@ function CreateForm({ kind, onCreate }: { kind: GroupKind; onCreate: (name: stri
     if (await onCreate(name)) setName('');
   }
   return (
-    <form className="library-create" onSubmit={(event) => void submit(event)}>
+    <form className="library-create" data-unsaved={name.trim() !== ''} onSubmit={(event) => void submit(event)}>
       <input
         type="text" aria-label={words[kind].create} placeholder={words[kind].create} maxLength={60} value={name}
         onChange={(event) => setName(event.currentTarget.value)}
@@ -110,7 +110,7 @@ function GroupRow({ kind, group, count, run }: {
   if (mode === 'rename') {
     return (
       <li>
-        <form className="library-create" onSubmit={(event) => void rename(event)}>
+        <form className="library-create" data-unsaved={name.isChanged} onSubmit={(event) => void rename(event)}>
           <input type="text" autoFocus aria-label={texts.name} maxLength={60} value={name.value} onChange={(event) => name.set(event.currentTarget.value)} />
           <button type="submit" className="primary">{texts.save}</button>
           <button type="button" onClick={() => setMode('show')}>{texts.cancel}</button>

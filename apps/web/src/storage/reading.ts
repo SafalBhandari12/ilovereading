@@ -20,6 +20,8 @@ export type Annotation = {
   note?: string;
   createdAt: number;
   updatedAt: number;
+  /** When the reader changed the colour or the note, also when they removed it. Absent as long as `updatedAt` says it for both. */
+  changedAt?: { color?: number; note?: number };
 };
 
 export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
@@ -81,7 +83,14 @@ export async function changeAnnotation(id: string, { color, note }: { color?: Hi
     const store = transaction.objectStore('annotations');
     const saved = await result<Annotation | undefined>(store.get(id));
     if (!saved) throw new StorageError('note-gone');
-    const next: Annotation = { ...saved, ...(color && { color }), updatedAt: Date.now() };
+    const now = Date.now();
+    const next: Annotation = {
+      ...saved, ...(color && { color }), updatedAt: now,
+      changedAt: {
+        ...(saved.color && { color: saved.updatedAt }), ...(saved.note && { note: saved.updatedAt }), ...saved.changedAt,
+        ...(color && color !== saved.color && { color: now }), ...(note !== undefined && note.trim() !== (saved.note ?? '') && { note: now }),
+      },
+    };
     if (note?.trim()) next.note = note.trim();
     else if (note !== undefined) delete next.note;
     store.put(next);

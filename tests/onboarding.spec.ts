@@ -190,4 +190,14 @@ test.describe('landing page', () => {
       }
     }
   });
+
+  test('can be installed as an app', async ({ request }) => {
+    const manifest = await (await request.get('/manifest.webmanifest')).json() as { start_url: string; icons: { src: string; sizes: string }[] };
+    expect(manifest.start_url).toBe('/app');
+    for (const { src, sizes } of manifest.icons) {
+      const bytes = await (await request.get(src)).body();
+      // The size in the header of the PNG is the size that the manifest promises.
+      if (src.endsWith('.png')) expect(`${bytes.readUInt32BE(16)}x${bytes.readUInt32BE(20)}`).toBe(sizes);
+    }
+  });
 });

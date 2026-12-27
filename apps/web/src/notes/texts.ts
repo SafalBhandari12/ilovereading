@@ -14,6 +14,7 @@ export const texts = {
   emptyPanel: 'Nothing is marked in this book. Select some text to highlight it or to write a note.',
   /** Of a book that is not stored. */
   notKept: 'This book is not stored. What you mark here is lost when you close or reload this tab.',
+  notKeptExport: 'Export it to keep it.',
   toLibrary: 'Go to the library',
   addBookmark: 'Bookmark this place',
 
@@ -85,5 +86,19 @@ export const texts = {
   restored: 'Restored.',
   bookmarkAdded: 'Bookmark saved.',
 
+  exportTitle: 'Export',
+  exportAll: 'A file with the notes, highlights and bookmarks of all books.',
+  exportBook: (title: string) => `A file with the notes, highlights and bookmarks of ${title}.`,
+  exportThis: 'A file with the notes, highlights and bookmarks of this book.',
+  asMarkdown: 'Markdown, to read',
+  asJson: 'JSON, for other programs',
+  exportStarted: 'Download started. Your browser decides where the file goes.',
+  exportFailed: 'The file could not be made. Try again.',
+
+  fileName: 'Notes',
+  fileAllBooks: 'all books',
   unknownBook: 'Book',
+  markdownTitle: 'Notes and highlights',
+  markdownBy: (author: string) => `By ${author}`,
+  markdownDate: (date: string) => `Exported on ${date}`,
 };

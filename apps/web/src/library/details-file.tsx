@@ -6,7 +6,9 @@ import { startCheck } from '../storage/activity';
 import type { Activity } from '../storage/activity';
 import { isUpToDate } from '../storage/book-pages';
 import { explain, toStorageError } from '../storage/errors';
+import { readOriginal } from '../storage/export-original';
 import { formatBytes, formatCount } from '../storage/format';
+import type { StoredBook } from '../storage/library-db';
 import type { BookHealth } from '../storage/recover';
 import { readTextQuality } from '../storage/text-quality';
 import type { TextQuality } from '../storage/text-quality';
@@ -74,11 +76,38 @@ export function TextSection({ book: { id, book, title }, background, isThere }: 
 
 const day = (time: number) => new Date(time).toLocaleDateString(undefined, { dateStyle: 'medium' });
 
-export function FileSection({ book: { book, details }, health, activity: { checking, message } }: {
+/** The browser decides where the file goes and may still refuse, so nothing here says that it was saved. */
+function useExport({ book, title }: { book: StoredBook; title: string }) {
+  const [isReading, setIsReading] = useState(false);
+  const running = useRef<AbortController>(undefined);
+  useEffect(() => () => running.current?.abort(), []);
+  async function start() {
+    const stop = new AbortController();
+    running.current = stop;
+    setIsReading(true);
+    try {
+      const url = URL.createObjectURL(await readOriginal(book, stop.signal));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = displayName(book.name).replace(/(\.pdf)?$/i, '.pdf');
+      link.click();
+      // The download reads from this address for a while.
+      window.setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
+      say(texts.exportStarted);
+    } catch (error) {
+      if (!stop.signal.aborted) sayProblem(explain(toStorageError(error).code, title));
+    }
+    setIsReading(false);
+  }
+  return { isReading, start };
+}
+
+export function FileSection({ book: { book, title, details }, health, activity: { checking, message } }: {
   book: ShelfBook;
   health: BookHealth | undefined;
   activity: Activity;
 }) {
+  const { isReading, start } = useExport({ book, title });
   const isMissing = health === 'missing';
   const isDamaged = book.damaged || health === 'damaged';
   const name = displayName(book.name);
@@ -106,6 +135,7 @@ export function FileSection({ book: { book, details }, health, activity: { check
       </dl>
       <div className="controls">
         {!isMissing && <ActionButton disabled={checking !== null} aria-describedby="library-check-hint" onClick={() => void startCheck(book)}>{texts.checkFile}</ActionButton>}
+        {!isMissing && !isDamaged && <ActionButton disabled={isReading} onClick={() => void start()}>{isReading ? texts.exporting : texts.export}</ActionButton>}
       </div>
       {!isMissing && <p id="library-check-hint" className="library-muted">{texts.checkHint}</p>}
     </section>

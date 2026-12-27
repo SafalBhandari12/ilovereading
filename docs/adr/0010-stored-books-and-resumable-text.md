@@ -20,7 +20,7 @@ Only pages are stored, not the finished book. The book is rebuilt from its pages
 
 **Added in M4** The database goes to version 3. The step adds every store that is planned, and only `preferences` and `assets` are used so far. M5 to M8 fill the others. A step to a new version waits until no tab uses the old one, so one step costs readers less than three. The step only adds empty stores and changes no record. Deleting a book already clears all of them. [DATA_MODEL.md](../DATA_MODEL.md#stores-of-version-3) lists them.
 
-For books of 40 pages or more the worker also keeps a copy of the finished text in the `assets` store. It is a cache and not a source: its key names the exact code and pages it was built from, anything else is ignored and replaced, and nothing refers to it. It can be deleted at any time, and a copy that is damaged is built again. The reasons against storing the finished book, below, therefore do not apply to it.
+For books of 40 pages or more the worker also keeps a copy of the finished text in the `assets` store. It is a cache and not a source: its key names the exact code and pages it was built from, anything else is ignored and replaced, and nothing refers to it. It can be deleted at any time, is left out of backups, and a copy that is damaged is built again. The reasons against storing the finished book, below, therefore do not apply to it.
 
 ## Preparing the text
 

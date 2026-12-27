@@ -1,5 +1,7 @@
+import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import type { NotesFile } from '../apps/web/src/notes/export-notes.ts';
 import type { Correction } from '../apps/web/src/storage/library-records.ts';
 import type { Annotation } from '../apps/web/src/storage/reading.ts';
 import { bookId, locate, open, seed, serve, stored, storedBook } from './notes-demo';
@@ -195,6 +197,27 @@ test('changes only what the reader changed, with the newest of the rest', async 
   await expect(page.getByText('The colour was changed in another tab to Yellow.')).toBeVisible();
   await save(page);
   await expect(row(page, 'Mine')).toContainText('Green');
+});
+
+test('exports one book or all as Markdown and JSON', async ({ page }) => {
+  await start(page);
+  await page.getByText('Export', { exact: true }).click();
+  const download = async (name: string) => {
+    const [file] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name }).click()]);
+    return { name: file.suggestedFilename(), text: await readFile(await file.path(), 'utf8') };
+  };
+  const all = await download('JSON, for other programs');
+  expect(all.name).toMatch(/^Notes - all books - \d{4}-\d\d-\d\d\.json$/);
+  const file = JSON.parse(all.text) as NotesFile;
+  expect(file).toMatchObject({ format: 'reader-notes', version: 1 });
+  expect(file.books.flatMap(({ notes }) => notes)).toHaveLength(4);
+  await expect(page.getByText('Download started. Your browser decides where the file goes.')).toBeVisible();
+
+  await page.getByLabel('Book', { exact: true }).selectOption('A walk along the river');
+  const one = await download('Markdown, to read');
+  expect(one.name).toMatch(/^Notes - A walk along the river - .*\.md$/);
+  expect(one.text).toContain('**Page 5 · Note · Blue**\n\n> forty years\n\nWhy does the café close?');
+  expect(one.text).not.toContain('Harbours');
 });
 
 test('adds a bookmark, and forgets unfinished notes of a deleted book', async ({ page }) => {

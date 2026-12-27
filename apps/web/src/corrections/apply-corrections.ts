@@ -5,7 +5,7 @@ import { isSamePassage } from '../storage/corrections';
 import type { Correction } from '../storage/library-records';
 import { cleanWording, correctBlock } from './correct-block';
 
-type Corrected = {
+export type Corrected = {
   document: ReflowDocument;
   /** Their words are not in this version of the text, or stand at another place. Nothing was guessed. */
   unplaced: Correction[];

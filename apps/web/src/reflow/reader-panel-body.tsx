@@ -26,11 +26,12 @@ import type { useAnnotations } from './use-annotations';
 
 /** Connects the panel that is open with the book. The parts of other folders know nothing about the reader. */
 export function PanelBody({
-  open, file, text, document, isWaiting, chapters, entries, currentChapterId, onChapter, onGoTo, annotations, placed, advice, strict,
+  open, file, title, text, document, isWaiting, chapters, entries, currentChapterId, onChapter, onGoTo, annotations, placed, advice, strict,
   corrections, notes, progress, settings, prefersReducedMotion, hasForcedColors, roomForTwo, scene, say, onPanel, onClose,
 }: {
   open: OpenPanel;
   file: BookFile;
+  title: string;
   text: BookText | null;
   document: ReflowDocument | null;
   /** The text is still being prepared. */
@@ -80,7 +81,7 @@ export function PanelBody({
     case 'notes': return (
       <NotesPanel
         items={annotations.map((annotation) => ({ annotation, state: stateOf(annotation) }))}
-        isKept={file.id !== null} chapterOf={({ locator }) => chapterOfPage(chapters, locator.source[0]?.pageIndex ?? 0)?.title ?? null}
+        title={title} isKept={file.id !== null} chapterOf={({ locator }) => chapterOfPage(chapters, locator.source[0]?.pageIndex ?? 0)?.title ?? null}
         onGoTo={({ locator }) => onGoTo(locator)} onChange={strict.change} onRemove={strict.remove} onRestore={strict.restore}
         drafts={file.noteDrafts} onLeft={sayLeft(noteTexts)}
       />

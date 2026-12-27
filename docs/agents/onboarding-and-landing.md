@@ -12,7 +12,7 @@
 
 ## Settings
 
-`settings-view/settings-view.tsx` lists the sections. Their addresses are `#settings/<id>`: `appearance`, `reader`, `library`, `offline`, `packs`, `storage`, `privacy`, `accessibility`, `help`, `diagnostics`, `about`. Other parts of the app link to them, so keep the ids. The sections for offline use and reading come from the folders of their owners.
+`settings-view/settings-view.tsx` lists the sections. Their addresses are `#settings/<id>`: `appearance`, `reader`, `library`, `offline`, `packs`, `backup`, `storage`, `privacy`, `accessibility`, `help`, `diagnostics`, `about`. Other parts of the app link to them, so keep the ids. The sections for offline use, backup and reading come from the folders of their owners.
 
 ## Pages outside of the app
 
@@ -22,6 +22,7 @@
 | `apps/web/public/{help,privacy,licences}.html` | `/help`, `/privacy`, `/licences` |
 | `apps/web/public/404.html` | Every address without a page. The host sends it with status 404, so it is not saved for offline use |
 | `apps/web/public/site.css` | Style of all five. The colours are copied from `src/style.css` |
+| `apps/web/public/manifest.webmanifest` | Starts at `/app` |
 
 They have no script. `pnpm dev` does not serve the short addresses of the static pages, only `/help.html`. The finished build does.
 

@@ -75,7 +75,7 @@ export function DetailsForm({ book: { id, book, details, title: shown } }: { boo
   return (
     <section aria-labelledby={`${name}-heading`}>
       <h3 id={`${name}-heading`}>{texts.about}</h3>
-      <form className="library-form" onSubmit={(event) => void save(event)}>
+      <form className="library-form" data-unsaved={isChanged} onSubmit={(event) => void save(event)}>
         <label>
           {texts.bookTitle}
           <input

@@ -11,12 +11,22 @@ const workerFile = 'reader-lab-sw.js';
 const hostFiles = /^(404\.html|_headers|_redirects|_routes\.json|robots\.txt|sitemap\.xml|\.well-known\/.*|social-.*|.*\.map|reader-lab-sw\.js)$/;
 
 /** The address that the host serves a file at. Hosts leave out ".html" and redirect to the short form. */
-function addressOf(path: string) {
+export function addressOf(path: string) {
   if (!path.endsWith('.html')) return `/${path}`;
   return `/${path.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, '')}`;
 }
 
+export type FileGroup = 'app' | 'recognition' | 'dictionary' | 'pictures';
+
+/** What a file is for, so that the setup can say what it saves. */
+export function groupOf(path: string): FileGroup {
+  if (path.startsWith('dictionary/')) return 'dictionary';
+  if (/traineddata|tesseract/.test(path)) return 'recognition';
+  return /\.(webp|avif|jpe?g|mp3|ogg)$/.test(path) ? 'pictures' : 'app';
+}
+
 const sha256 = (...parts: (string | Buffer)[]) => parts.reduce((hash, part) => hash.update(part), createHash('sha256'));
+const isPage = (path: string) => path.endsWith('.html');
 
 async function filesIn(folder: string) {
   return (await readdir(folder, { recursive: true, withFileTypes: true }))
@@ -48,12 +58,26 @@ export function offlineBundle(): Plugin {
         await writeFile(join(dir, 'licenses/THIRD-PARTY.txt'), await bundledNotices());
 
         const worker = await readFile(new URL('./offline-worker.js', import.meta.url), 'utf8');
-        const assets = await Promise.all((await filesIn(dir)).map(async (path) => {
-          const bytes = await readFile(join(dir, path));
-          return { url: addressOf(path), bytes: bytes.byteLength, integrity: `sha256-${sha256(bytes).digest('base64')}` };
+        const contents = new Map<string, Buffer>();
+        for (const path of await filesIn(dir)) contents.set(path, await readFile(join(dir, path)));
+
+        // One name for everything in this version, so that a page can tell which one it belongs to.
+        const build = sha256(worker, ...[...contents].flatMap(([path, bytes]) => [path, sha256(bytes).digest()])).digest('hex').slice(0, 24);
+        const sizes: Record<FileGroup, number> = { app: 0, recognition: 0, dictionary: 0, pictures: 0 };
+        for (const [path, bytes] of contents) sizes[groupOf(path)] += bytes.byteLength;
+        const note = `<meta name="app-build" content="${build}" data-sizes="${Object.values(sizes).join(' ')}">`;
+        for (const [path, bytes] of contents) {
+          if (!isPage(path)) continue;
+          const page = Buffer.from(bytes.toString('utf8').replace('</head>', `${note}</head>`));
+          contents.set(path, page);
+          await writeFile(join(dir, path), page);
+        }
+
+        const files = [...contents].map(([path, bytes]) => ({
+          url: addressOf(path), bytes: bytes.byteLength, hash: sha256(bytes).digest('base64'),
         }));
-        const version = sha256(worker, JSON.stringify(assets)).digest('hex').slice(0, 24);
-        await writeFile(join(dir, workerFile), `self.__offlineLab = ${JSON.stringify({ cacheName: `reader-lab-${version}`, assets })};\n${worker}`);
+        const appPage = contents.has('app.html') ? '/app' : '/';
+        await writeFile(join(dir, workerFile), `self.__offlineFiles = ${JSON.stringify({ build, appPage, files })};\n${worker}`);
       },
     },
   };

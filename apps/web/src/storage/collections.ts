@@ -16,7 +16,7 @@ const fieldOf = { collection: 'collectionIds', tag: 'tagIds' } as const;
 const maxNameLength = 60;
 
 /** One spelling for names that people would call the same. */
-const nameKey = (name: string) => name.normalize('NFKC').toLocaleLowerCase('en').replace(/\s+/g, ' ').trim();
+export const nameKey = (name: string) => name.normalize('NFKC').toLocaleLowerCase('en').replace(/\s+/g, ' ').trim();
 
 function cleanName(name: string) {
   const clean = [...cleanLine(name) ?? ''].slice(0, maxNameLength).join('').trim();
@@ -58,7 +58,7 @@ export async function renameGroup(kind: GroupKind, id: string, name: string): Pr
     if (!group) throw new StorageError('group-gone');
     const other = await findByName(transaction, kind, clean);
     if (other && other.id !== id) throw new StorageError('name-taken');
-    store.put({ ...group, name: clean, ...('key' in group ? { key: nameKey(clean) } : { updatedAt: Date.now() }) });
+    store.put({ ...group, name: clean, ...('key' in group && { key: nameKey(clean) }), updatedAt: Date.now() });
   });
   announce({ kind: 'details' });
 }

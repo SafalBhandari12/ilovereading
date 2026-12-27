@@ -66,6 +66,15 @@ export default function ReaderPanel() {
     };
   }, [show]);
 
+  // Such a book and its notes are only in this tab, so a restart has to wait. See findBlockers.
+  const isTemporary = shown?.kind === 'temporary';
+  useEffect(() => {
+    if (!isTemporary) return;
+    const { dataset } = document.documentElement;
+    dataset.temporaryBook = '';
+    return () => { delete dataset.temporaryBook; };
+  }, [isTemporary]);
+
   /** The library closes the book, see above. So the way back in the browser leads to this book again. */
   function close() {
     window.location.hash = '#library';

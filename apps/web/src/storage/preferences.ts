@@ -34,3 +34,7 @@ export function savePreference(id: string, value: unknown) {
     transaction.objectStore('preferences').put({ id, value, updatedAt: Date.now() } satisfies Preference);
   });
 }
+
+export function deletePreference(id: string) {
+  return writeLibrary(['preferences'], (transaction) => { transaction.objectStore('preferences').delete(id); });
+}

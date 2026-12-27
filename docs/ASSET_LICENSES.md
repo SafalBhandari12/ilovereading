@@ -88,6 +88,7 @@ The letters in the pictures and on the card are drawn with the system fonts of t
 | `{app,help,privacy,licences,404}.html` | Own |
 | `site.css` | Own |
 | `_headers` | Own |
+| `manifest.webmanifest` | Own |
 | `reader-lab-sw.js` | Own, offline worker with the list of files |
 | `social-card.png` | Own, drawn by `scripts/landing-pictures.mjs` |
 | `icons/{icon.svg,icon-192.png,icon-512.png,maskable-512.png,apple-touch-icon.png}` | Own, drawn by `scripts/icons-render.mjs` |

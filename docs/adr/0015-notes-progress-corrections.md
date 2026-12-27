@@ -14,6 +14,8 @@ The PDF and the extracted pages never change. Everything the reader adds is a re
 
 **Unfinished text.** A moment after the last key (0.15 seconds), and when the form or the page goes, the text of an open form is stored as a preference of the book, with the note as it was when the writing began. It is offered again when the form is opened, and forgotten when the note is saved or discarded. The form calls it an unfinished copy, not saved. An open form warns when another tab changed the same note, and the reader decides which text stays. Two tabs that write about the same words share one copy. When one of them is done with it, the other one stores its text again. In a book that is not stored the copy is in memory, as long as the book is open.
 
+**Export.** Markdown for people and JSON for programs, format `reader-notes` version 1. It names the PDF by its SHA-256, so another program can find the same book. The page says that the download started, because nobody can tell from inside a page whether the file was saved.
+
 ## Reading time
 
 **Two clocks.** `performance.now()` says how long something took. `Date.now()` only says when, because it can be moved. A clock that is set back therefore changes no duration. It begins a new session.

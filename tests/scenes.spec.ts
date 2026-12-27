@@ -432,7 +432,11 @@ test.describe('panel', () => {
 
     const presets = group(page, 'My presets');
     await presets.getByLabel('Name for the current mix').fill('Wet library');
+    // A restart of the app waits for a name that is not saved.
+    const unsaved = page.locator('[data-unsaved="true"]');
+    await expect(unsaved).toHaveCount(1);
     await page.keyboard.press('Enter');
+    await expect(unsaved).toHaveCount(0);
     await expect(presets.getByText('“Wet library” was saved.')).toBeVisible();
     await expect(presets.getByRole('button', { name: 'Wet library', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await presets.getByRole('button', { name: 'Rename Wet library' }).click();
@@ -441,6 +445,7 @@ test.describe('panel', () => {
     await expect(presets.getByRole('button', { name: 'Rename Wet library' })).toBeFocused();
     await page.keyboard.press('Enter');
     await presets.getByLabel('New name for Wet library').fill('Storm');
+    await expect(unsaved).toHaveCount(1);
     await page.keyboard.press('Enter');
     await expect(presets.getByRole('button', { name: 'Rename Storm' })).toBeFocused();
 
