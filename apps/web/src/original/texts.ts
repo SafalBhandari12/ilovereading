@@ -32,7 +32,11 @@ export const texts = {
   noText: 'This page has no text that can be selected.',
   textFailed: 'The text of this page could not be read, so it cannot be selected.',
 
-  highlight: (text: string | undefined) => (text ? `Highlight: ${text}` : 'Highlight'),
+  highlight: (text: string | undefined, hasNote: boolean) => (
+    hasNote
+      ? text ? `Highlight with a note: ${text}` : 'Highlight with a note'
+      : text ? `Highlight: ${text}` : 'Highlight'
+  ),
   selectWords: 'Words are being selected. Move with the arrow keys, extend with Shift, press Enter for what to do with them, or Escape to stop.',
 
   linkToPage: (page: number) => `Link to page ${page}`,

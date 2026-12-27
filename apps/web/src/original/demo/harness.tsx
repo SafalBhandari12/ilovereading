@@ -39,7 +39,7 @@ let state: State = {
   pdf: null, pageIndex: Number(query.get('page') ?? 1) - 1, highlights: [], place: null, document: null, pages: null, isGone: false,
 };
 let file: Blob | null = null;
-const log = { pages: [] as number[], settings: [] as OriginalSettings[], selections: [] as Locator[], ends: 0, canvases: 0 };
+const log = { pages: [] as number[], shown: [] as number[][], settings: [] as OriginalSettings[], selections: [] as Locator[], ends: 0, canvases: 0 };
 
 // Counts canvases that were made and never given back.
 const live = new Set<WeakRef<HTMLCanvasElement>>();
@@ -113,7 +113,7 @@ function Demo() {
   const full: Partial<OriginalViewProps> = {
     document: state.document, pageText, place: state.place, onSelection, onHighlight,
     onSelectionEnd: () => { log.ends += 1; setMenu((previous) => (previous?.kind === 'selection' ? null : previous)); },
-    onSettings: (settings) => log.settings.push(settings),
+    onPagesShown: (shown) => log.shown.push([...shown]), onSettings: (settings) => log.settings.push(settings),
   };
   return (
     <main className="demo" style={{ maxInlineSize: 'none', padding: 0, colorScheme: query.has('dark') ? 'dark' : 'light' }}>

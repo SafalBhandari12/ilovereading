@@ -9,7 +9,7 @@ test('opens a previously unseen local PDF with no third-party network access', a
     external.push(route.request().url());
     return route.abort();
   });
-  await page.goto('/app');
+  await page.goto('/app#inspect');
 
   await page.getByLabel('Local PDF').setInputFiles(fileURLToPath(
     new URL('../apps/web/public/fixtures/single-column.pdf', import.meta.url),
@@ -30,7 +30,7 @@ test('opens a previously unseen local PDF with no third-party network access', a
 });
 
 test('renders the academic sample figure and recovers after an invalid selection', async ({ page }) => {
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   await page.getByLabel('Local PDF').setInputFiles({
     name: 'invalid.pdf',
     mimeType: 'application/pdf',
@@ -55,7 +55,7 @@ test('renders the academic sample figure and recovers after an invalid selection
 });
 
 test('shows what was filled into a form', async ({ page }) => {
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   await page.getByLabel('Local PDF').setInputFiles(fileURLToPath(
     new URL('../apps/web/public/fixtures/annotations.pdf', import.meta.url),
   ));

@@ -29,14 +29,19 @@ export function useMedia(condition: string) {
 }
 
 /** `quiet` changes are already visible on the page and are only announced. Problems stay until dismissed. */
-export type ReaderMessage = { text: string; kind: 'quiet' | 'brief' | 'problem' };
+export type ReaderMessage = {
+  text: string;
+  kind: 'quiet' | 'brief' | 'problem';
+  /** Offers a way back. Such a message times itself, see ReaderToast. */
+  undo?: { run: () => Promise<void>; isKeyboard: boolean } | undefined;
+};
 
 const briefTime = 3000;
 
 export function useMessage() {
   const [message, setMessage] = useState<ReaderMessage | null>(null);
   useEffect(() => {
-    if (!message || message.kind === 'problem') return;
+    if (!message || message.kind === 'problem' || message.undo) return;
     const timer = window.setTimeout(() => setMessage(null), briefTime);
     return () => window.clearTimeout(timer);
   }, [message]);

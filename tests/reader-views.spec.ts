@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { ReadingPosition } from '../apps/web/src/storage/reading';
 import {
-  changeText, chooser, choose, openEmptyReader, openPanel, openSample, original, originalStatus, pageStatus, records, reload, settled, showBook,
+  changeText, choose, openEmptyLibrary, openPanel, openPdf, openSample, original, originalStatus, pageStatus, records, reload, settled, showBook,
   showOriginal, stage,
 } from './reader-page';
 import { makePdf, prosePage } from './reading-pdfs';
@@ -67,8 +67,8 @@ test.describe('the two views', () => {
 
   test('an empty page of the PDF leads to the text after it, and back to itself', async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openEmptyReader(page);
-    await chooser(page).setInputFiles(makePdf('empty-page.pdf', Array.from({ length: 12 }, (_, index) => (index === 7 ? [] : prosePage(index)))));
+    await openEmptyLibrary(page);
+    await openPdf(page, makePdf('empty-page.pdf', Array.from({ length: 12 }, (_, index) => (index === 7 ? [] : prosePage(index)))));
     await showBook(page);
     await showOriginal(page);
     await goToOriginal(page, 8);
@@ -238,8 +238,8 @@ test.describe('a phone on its side', () => {
   test('a notice leaves with the bars, and its place belongs to the page again', async ({ page }) => {
     // Without the model for recognition the scans cannot be read, so the original opens and says why.
     await page.route('**/*traineddata*', (route) => route.abort());
-    await openEmptyReader(page);
-    await chooser(page).setInputFiles(makePdf('scans.pdf', ['scan', 'scan', 'scan', prosePage(3)]));
+    await openEmptyLibrary(page);
+    await openPdf(page, makePdf('scans.pdf', ['scan', 'scan', 'scan', prosePage(3)]));
     const notice = page.getByRole('note').filter({ hasText: 'This scan is hard to read' });
     await expect(notice).toBeAttached({ timeout: 40_000 });
     if (await reader(page).getAttribute('data-bare')) await page.touchscreen.tap(370, 300);

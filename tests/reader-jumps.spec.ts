@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { ReadingPosition } from '../apps/web/src/storage/reading';
+import { backToLibrary, openBook as openStored } from './library-page';
 import {
-  choose, closeBook, marks, openPanel, openSample, original, originalStatus, pageStatus, records, reload, selectWithMouse, settled, showOriginal,
+  choose, marks, openPanel, openSample, original, originalStatus, pageStatus, records, reload, selectWithMouse, settled, showOriginal,
   shownPages, stage,
 } from './reader-page';
 
@@ -99,9 +100,9 @@ test('a chapter and a highlight that are chosen during a turn are shown', async 
   await endTurn(page);
   await expect(shownPages(page).getByRole('heading', { name: /Chapter Three/ })).toBeVisible();
 
-  const highlights = await openPanel(page, 'Highlights');
+  const notes = await openPanel(page, 'Notes');
   await beginTurn(page, () => page.getByRole('button', { name: 'Previous' }).click());
-  await highlights.getByRole('button', { name: 'Go to' }).click();
+  await notes.getByRole('button', { name: /^Go to/ }).click();
   await endTurn(page);
   await expect(marks(page).first()).toBeVisible();
 });
@@ -197,10 +198,10 @@ test('the other view during a turn is the one that is stored', async ({ page }) 
 test('a book that is closed during a turn opens at the page that was turned to', async ({ page }) => {
   await openBook(page);
   await beginTurn(page, () => page.getByRole('button', { name: 'Next' }).click());
-  await closeBook(page);
+  await backToLibrary(page);
   await page.clock.runFor(3000);
   await page.clock.resume();
   await expect.poll(async () => (await storedPlace(page)).mode).toBe('text');
-  await page.getByRole('list', { name: 'Stored books' }).getByRole('button', { name: 'Open' }).click();
+  await openStored(page, 'Sample novel');
   await expect(pageStatus(page)).toContainText('Pages 3–4');
 });

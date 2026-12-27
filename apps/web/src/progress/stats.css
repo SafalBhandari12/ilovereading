@@ -1,0 +1,369 @@
+.stats {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.stats > *,
+.stats section,
+.stats h2,
+.stats h3,
+.stats h4,
+.stats p,
+.stats ul,
+.stats table {
+  margin: 0;
+}
+
+.stats section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .75rem;
+  margin-block-start: 1.25rem;
+}
+
+.stats-muted,
+.stats small {
+  color: var(--text-muted);
+}
+
+.stats select {
+  max-inline-size: 100%;
+  min-block-size: 2.5rem;
+  padding-inline: .6rem;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+}
+
+/* Totals */
+
+.stats .stats-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .75rem;
+  max-inline-size: none;
+}
+
+.stats-tiles > div {
+  display: grid;
+  align-content: start;
+  gap: .15rem;
+  padding: .9rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--surface-raised);
+}
+
+.stats-tiles dt {
+  color: var(--text-muted);
+  font-size: .9375rem;
+}
+
+.stats-tiles dd {
+  color: var(--text);
+  font-size: clamp(1.0625rem, 4.2vw, 1.75rem);
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.stats-tiles small {
+  display: block;
+  font-size: .875rem;
+  font-weight: 400;
+}
+
+/* Bars */
+
+.stats-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem 1rem;
+}
+
+.stats-chart {
+  margin: 0;
+}
+
+.stats-chart .stats-readout {
+  min-block-size: 1.5rem;
+  color: var(--text-muted);
+  font-size: .9375rem;
+}
+
+.stats-readout strong {
+  margin-inline-end: .35rem;
+  color: var(--text);
+}
+
+.stats-plot {
+  position: relative;
+  display: grid;
+  grid-template: 12rem auto / minmax(0, 1fr);
+  padding-inline-start: 3.75rem;
+  margin-block-start: .5rem;
+}
+
+.stats-scale {
+  position: absolute;
+  inset: 0 0 auto;
+  block-size: 12rem;
+}
+
+.stats-scale > span {
+  position: absolute;
+  inset-inline: 3.75rem 0;
+  border-block-end: 1px solid var(--line);
+}
+
+.stats-scale > span > span {
+  position: absolute;
+  inset-inline-start: -3.75rem;
+  color: var(--text-muted);
+  font-size: .8125rem;
+  line-height: 1;
+  white-space: nowrap;
+  transform: translateY(-50%);
+}
+
+.stats-bars {
+  position: relative;
+  display: flex;
+}
+
+.stats-bars > div {
+  display: flex;
+  flex: 1;
+  align-items: end;
+  justify-content: center;
+  min-inline-size: 0;
+}
+
+.stats-bars > div > span {
+  inline-size: min(1.5rem, 100% - 2px);
+  border-start-start-radius: 4px;
+  border-start-end-radius: 4px;
+  background: var(--accent);
+}
+
+.stats-bars[data-many] > div > span {
+  border-start-start-radius: 1px;
+  border-start-end-radius: 1px;
+}
+
+.stats-bars > div[data-pointed] {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
+
+.stats-days {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  padding-block-start: .4rem;
+  color: var(--text-muted);
+  font-size: .8125rem;
+}
+
+/* Under the middle of its own bar. */
+.stats-middle-day {
+  position: absolute;
+  translate: -50% 0;
+}
+
+/* Tables */
+
+.stats table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.stats :is(th, td) {
+  padding: .5rem .75rem .5rem 0;
+  border-block-end: 1px solid var(--line);
+  font-weight: 400;
+  text-align: start;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.stats thead th {
+  color: var(--text-muted);
+  font-size: .875rem;
+}
+
+.stats :is(th, td):last-child {
+  padding-inline-end: 0;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.stats-sessions tbody th {
+  white-space: nowrap;
+}
+
+.stats-sessions tbody th span {
+  color: var(--text-muted);
+}
+
+.stats-details {
+  max-inline-size: 46rem;
+}
+
+.stats-details summary {
+  inline-size: fit-content;
+  padding-block: .6rem;
+  cursor: pointer;
+}
+
+.stats-how {
+  margin-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.stats-how ul {
+  display: grid;
+  gap: .4rem;
+  padding-inline-start: 1.2rem;
+}
+
+.stats-setting {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  margin-block: 1rem;
+}
+
+/* Books */
+
+.stats-books {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+  gap: .75rem;
+  padding: 0;
+  list-style: none;
+}
+
+.stats-books > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  gap: .6rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) * 1.5);
+  background: var(--surface-raised);
+}
+
+.stats-book-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: .15rem 1rem;
+  inline-size: 100%;
+}
+
+.stats-book-title h4 {
+  min-inline-size: 0;
+  font-size: 1.0625rem;
+  overflow-wrap: anywhere;
+}
+
+.stats-status {
+  font-size: .9375rem;
+}
+
+.stats-progress {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  inline-size: 100%;
+}
+
+.stats-progress progress {
+  flex: 1;
+  min-inline-size: 0;
+  block-size: .5rem;
+}
+
+.stats-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem 1.25rem;
+  padding: 0;
+  color: var(--text-muted);
+  font-size: .9375rem;
+  list-style: none;
+}
+
+/* Questions */
+
+.stats-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem .75rem;
+}
+
+.stats-confirm {
+  display: grid;
+  gap: .75rem;
+  max-inline-size: 46rem;
+}
+
+.stats-empty {
+  display: grid;
+  gap: .5rem;
+  padding: clamp(1.5rem, 6vw, 3rem);
+  border: 1px dashed var(--line);
+  border-radius: calc(var(--radius) * 1.5);
+  text-align: center;
+}
+
+.stats > button.danger {
+  justify-self: start;
+}
+
+@media (pointer: coarse), (max-width: 40rem) {
+  .stats select {
+    min-block-size: 2.75rem;
+  }
+
+  .stats-details summary {
+    padding-block: .75rem;
+  }
+
+  .stats h4 a {
+    display: inline-block;
+    padding-block: .5rem;
+  }
+}
+
+/* On a phone the time of day goes under the date. */
+@media (max-width: 40rem) {
+  .stats .stats-tiles {
+    gap: .5rem;
+  }
+
+  .stats-tiles > div {
+    padding: .6rem;
+  }
+
+  .stats-sessions tbody th span {
+    display: block;
+    font-size: .875rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .stats-bars > div > span {
+    background: CanvasText;
+    forced-color-adjust: none;
+  }
+}

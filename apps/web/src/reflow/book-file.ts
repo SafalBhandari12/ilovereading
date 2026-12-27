@@ -11,8 +11,9 @@ import { getBook } from '../storage/journal';
 import { prepareBook } from '../storage/prepare-book';
 import type { PrepareOptions } from '../storage/prepare-book';
 import { readPages } from '../storage/read-pages';
-import { addAnnotation, changeAnnotation, deleteAnnotation, getAnnotations, getPosition, savePosition } from '../storage/reading';
+import { addAnnotation, changeAnnotation, deleteAnnotation, getAnnotations, getPosition, restoreAnnotation, savePosition } from '../storage/reading';
 import type { Annotation, HighlightColor, NewAnnotation, ReadingMode, ReadingPosition } from '../storage/reading';
+import type { DraftPlace } from '../storage/reading-notes';
 import type { TextSource } from './text-worker';
 
 export type OpenedPdf = {
@@ -38,7 +39,7 @@ export type PrepareRequest = PrepareOptions & {
 
 export type OpenRequest = { password: string | undefined; onReadError: (error: StorageError) => void };
 
-export type AnnotationChange = { color?: HighlightColor };
+export type AnnotationChange = { color?: HighlightColor; note?: string };
 
 /** Everything the reader needs from a book, wherever it is. Nothing of a temporary book outlives the tab. */
 export interface BookFile {
@@ -55,10 +56,14 @@ export interface BookFile {
   textSource(): TextSource;
   /** One prepared page, whose recognized words lie over its picture. */
   page(pageIndex: number): Promise<SourcePage | undefined>;
+  /** Where unfinished notes are kept. */
+  readonly noteDrafts: DraftPlace;
   annotations(): Promise<Annotation[]>;
   addAnnotation(annotation: NewAnnotation): Promise<Annotation>;
   changeAnnotation(id: string, change: AnnotationChange): Promise<Annotation>;
   removeAnnotation(id: string): Promise<void>;
+  /** Puts one back that was removed, as it was. */
+  restoreAnnotation(annotation: Annotation): Promise<void>;
   position(): Promise<ReadingPosition | undefined>;
   savePosition(mode: ReadingMode, locator: Locator, adviceSeen: boolean): Promise<void>;
 }
@@ -82,17 +87,19 @@ export function storedFile({ id, name, fileId }: StoredBook): BookFile {
     prepare: (request) => prepareBook(id, request),
     textSource: () => ({ bookId: id }),
     page: async (pageIndex) => (await getPage(id, pageIndex))?.page,
+    noteDrafts: id,
     annotations: () => getAnnotations(id),
     addAnnotation: (annotation) => addAnnotation(id, annotation),
     changeAnnotation,
     removeAnnotation: deleteAnnotation,
+    restoreAnnotation,
     position: () => getPosition(id),
     savePosition: (mode, locator, adviceSeen) => savePosition(id, mode, locator, adviceSeen),
   };
 }
 
 /** Such a PDF is held in memory as a whole. */
-export const canOpenUnstored = (file: Blob) => file.size <= maxPdfBytes;
+const canOpenUnstored = (file: Blob) => file.size <= maxPdfBytes;
 
 export function temporaryFile(file: File): BookFile {
   const pages = new Map<number, SourcePage>();
@@ -134,6 +141,7 @@ export function temporaryFile(file: File): BookFile {
     },
     textSource: () => ({ pages: [...pages.values()].sort((a, b) => a.pageIndex - b.pageIndex) }),
     page: async (pageIndex) => pages.get(pageIndex),
+    noteDrafts: new Map(),
     annotations: async () => [...annotations.values()],
     async addAnnotation(added) {
       const now = Date.now();
@@ -142,14 +150,17 @@ export function temporaryFile(file: File): BookFile {
       annotations.set(annotation.id, annotation);
       return annotation;
     },
-    async changeAnnotation(id, { color }) {
+    async changeAnnotation(id, { color, note }) {
       const saved = annotations.get(id);
       if (!saved) throw new StorageError('note-gone');
-      const changed: Annotation = { ...saved, ...(color && { color }), updatedAt: Date.now() };
+      const { note: oldNote, ...rest } = saved;
+      const kept = note === undefined ? oldNote : note.trim();
+      const changed: Annotation = { ...rest, ...(color && { color }), ...(kept && { note: kept }), updatedAt: Date.now() };
       annotations.set(id, changed);
       return changed;
     },
     removeAnnotation: async (id) => { annotations.delete(id); },
+    restoreAnnotation: async (annotation) => { annotations.set(annotation.id, annotation); },
     position: async () => undefined,
     savePosition: async () => undefined,
   };

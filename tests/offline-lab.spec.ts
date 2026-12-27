@@ -7,13 +7,16 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { build } from 'vite';
-import { closeBook } from './reader-page';
+import { openAdded, records, showBook } from './reader-page';
 
-const ready = (page: Page) => page.getByRole('status').filter({ hasText: /^Ready to use offline\./ });
-const problem = (page: Page) => page.getByText('Some files saved for offline use are missing or damaged.');
+// The offline setup, repair and updates of the finished app. It is a part of the settings.
+const address = '/app#settings/offline';
+const section = (page: Page) => page.getByRole('region', { name: 'Offline use' });
+const ready = (page: Page) => section(page).getByRole('status').filter({ hasText: /^Ready to use offline\./ });
+const problem = (page: Page) => section(page).getByText('Some files saved for offline use are missing or damaged.');
 
-async function saveForOffline(page: Page) {
-  await page.goto('/app');
+async function saveForOffline(page: Page, url = address) {
+  await page.goto(url);
   await page.getByRole('button', { name: 'Save for offline use' }).click();
   await expect(ready(page)).toBeVisible({ timeout: 40_000 });
 }
@@ -40,7 +43,7 @@ function changeCachedFile(page: Page, path: string, action: 'damage' | 'delete' 
   }, { path, action });
 }
 
-test('reopens the lab in an offline Chromium profile and recognizes a new local PDF', async ({
+test('starts without a connection after a restart of the browser, and prepares a new digital and a new scanned PDF', async ({
   playwright, baseURL,
 }, testInfo) => {
   test.setTimeout(180_000);
@@ -65,8 +68,7 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
   try {
     await offline.setOffline(true);
     const page = await offline.newPage();
-    await page.goto('/app');
-    await expect(page.getByRole('heading', { name: 'PDF Reader Lab' })).toBeVisible();
+    await page.goto(address);
     await expect(ready(page)).toBeVisible({ timeout: 40_000 });
     // Checking needs no connection as long as every file is intact.
     await page.getByRole('button', { name: 'Check and repair' }).click();
@@ -80,25 +82,24 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
       }
     })).resolves.toBe(true);
 
-    const scan = await readFile(new URL('../apps/web/public/fixtures/clean-scan.pdf', import.meta.url));
-    // Give the local file its own bytes while preserving the scan ground truth.
-    const buffer = Buffer.concat([scan, Buffer.from('% Offline test scan copy\n')]);
-    await page.getByLabel('Local PDF').setInputFiles({
-      name: 'private-cold-start.pdf',
-      mimeType: 'application/pdf',
-      buffer,
-    });
-    await expect(page.getByRole('img', { name: 'Source page 1' })).toBeVisible();
-    const ocr = page.getByRole('region', { name: 'English OCR' });
-    await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: 30_000 });
-    await expect(ocr.locator('pre')).toHaveText('THE RIVER IS CALM THE BRIDGE IS CLEAR');
+    // Bytes that no earlier visit has seen.
+    const fresh = async (name: string) => Buffer.concat([
+      await readFile(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url)), Buffer.from('% Offline test copy\n'),
+    ]);
+    await page.goto('/app#library');
+    await page.locator('input[type="file"]').first().setInputFiles([
+      { name: 'private digital.pdf', mimeType: 'application/pdf', buffer: await fresh('single-column.pdf') },
+      { name: 'private scan.pdf', mimeType: 'application/pdf', buffer: await fresh('clean-scan.pdf') },
+    ]);
+    const textOf = async (name: string) => {
+      const book = (await records<{ id: string; name: string }>(page, 'books')).find((stored) => stored.name === name);
+      const pages = await records<{ bookId: string; page: { runs: { text: string }[] } }>(page, 'pages');
+      return pages.filter(({ bookId }) => bookId === book?.id).flatMap(({ page: { runs } }) => runs.map(({ text }) => text)).join(' ');
+    };
+    await expect.poll(() => textOf('private digital.pdf'), { timeout: 60_000 }).toContain('Rain softened the path');
+    await expect.poll(() => textOf('private scan.pdf'), { timeout: 90_000 }).toMatch(/THE RIVER IS CALM/);
 
-    // The same unseen scan has to reflow in the reader, and the dictionary has to answer.
-    await page.getByRole('link', { name: 'Reader', exact: true }).click();
-    await page.getByLabel('Open a PDF').setInputFiles({ name: 'private-cold-start.pdf', mimeType: 'application/pdf', buffer });
-    await expect(page.getByRole('group', { name: 'Book text' })).toContainText('THE RIVER IS CALM', { timeout: 30_000 });
-    await closeBook(page);
-    await page.getByRole('link', { name: 'Dictionary', exact: true }).click();
+    await page.goto('/app#dictionary');
     await page.getByRole('searchbox').or(page.getByRole('textbox')).fill('rivers');
     await page.keyboard.press('Enter');
     await expect(page.locator('.dictionary')).toContainText('stream');
@@ -110,7 +111,7 @@ test('reopens the lab in an offline Chromium profile and recognizes a new local 
 
 test('keeps focus on the setup button from start to finish', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.goto('/app');
+  await page.goto(address);
   await page.getByRole('button', { name: 'Save for offline use' }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('button', { name: 'Saving…' })).toBeFocused();
@@ -200,7 +201,7 @@ test('a lookup never uses a damaged cached file and gets a new copy when it can'
 });
 
 test.describe('after the app was updated', () => {
-  const titles = { old: 'PDF Reader Lab', next: 'PDF Reader Lab, next version' };
+  const titles = { old: 'Offline Reader', next: 'Offline Reader, next version' };
   const updateNote = 'A new version of this app is saved too.';
   let folder = '';
   const builds = { old: '', next: '' };
@@ -216,10 +217,10 @@ test.describe('after the app was updated', () => {
         root, logLevel: 'error',
         build: { outDir: builds[version], emptyOutDir: true },
         plugins: [{
-          name: 'version-title',
+          name: 'version-name',
           enforce: 'pre',
           transform: (code: string, id: string) => (
-            id.replaceAll('\\', '/').endsWith('/src/main.tsx') ? code.replace(titles.old, titles[version]) : undefined
+            id.replaceAll('\\', '/').endsWith('/src/app-name.ts') ? code.replace(titles.old, titles[version]) : undefined
           ),
         }],
       });
@@ -258,7 +259,7 @@ test.describe('after the app was updated', () => {
       }, () => response.writeHead(404).end());
     });
     await new Promise<void>((resolve) => { server.listen(0, '127.0.0.1', resolve); });
-    site.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/app`;
+    site.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}${address}`;
     return site;
   }
 
@@ -279,17 +280,11 @@ test.describe('after the app was updated', () => {
     }).toPass({ timeout: 20_000 });
   }
 
-  async function saveSite(page: Page, url: string) {
-    await page.goto(url);
-    await page.getByRole('button', { name: 'Save for offline use' }).click();
-    await expect(ready(page)).toBeVisible({ timeout: 40_000 });
-  }
-
   test('each version keeps to its own files until every tab of the old one is closed', async ({ context, page }) => {
     test.setTimeout(120_000);
     const site = await startSite();
     try {
-      await saveSite(page, site.url);
+      await saveForOffline(page, site.url);
       const [files] = await savedVersions(page);
 
       site.version = 'next';
@@ -307,7 +302,7 @@ test.describe('after the app was updated', () => {
       await second.goto(site.url);
       await expect(title(second, 'old')).toBeVisible();
       await page.close();
-      await second.getByRole('link', { name: 'Dictionary', exact: true }).click();
+      await second.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dictionary' }).click();
       await expect(second.getByRole('heading', { name: 'Dictionary', level: 2 })).toBeVisible();
       expect(site.served.filter((path) => path.includes('dictionary-panel') && unchanged.has(path))).toEqual([]);
       expect(await savedVersions(second)).toEqual([files, files]);
@@ -318,8 +313,10 @@ test.describe('after the app was updated', () => {
       await openNext(third, site.url);
       await expect(ready(third)).toHaveText('Ready to use offline.');
       await expect.poll(() => savedVersions(third)).toEqual([files]);
-      await third.goto(`${site.url}#reader`);
-      await third.getByRole('button', { name: 'Sample novel' }).click();
+      await third.goto(site.url.replace('settings/offline', 'library'));
+      await third.getByRole('button', { name: 'A short novel' }).click();
+      await openAdded(third).click();
+      await showBook(third);
       await expect(third.getByRole('group', { name: 'Book text' })).toContainText('Lamplighter');
     } finally {
       await site.stop();
@@ -330,7 +327,7 @@ test.describe('after the app was updated', () => {
     test.setTimeout(120_000);
     const site = await startSite();
     try {
-      await saveSite(page, site.url);
+      await saveForOffline(page, site.url);
       site.version = 'next';
       site.served = [];
       site.remaining = 2;
@@ -355,11 +352,12 @@ test.describe('after the app was updated', () => {
       await page.reload();
       await expect(title(page, 'old')).toBeVisible();
       await expect(ready(page)).toHaveText('Ready to use offline.', { timeout: 40_000 });
-      await page.getByRole('link', { name: 'Reader', exact: true }).click();
-      await expect(page.getByText('No books are stored yet.')).toBeVisible();
+      await page.getByRole('navigation', { name: 'Main' }).getByRole('link', { name: 'Dictionary' }).click();
+      await expect(page.getByRole('heading', { name: 'Dictionary', level: 2 })).toBeVisible();
 
       site.remaining = Infinity;
       site.served = [];
+      await page.goto(site.url);
       await page.reload();
       await expect(ready(page)).toContainText(updateNote, { timeout: 40_000 });
       expect(site.served.filter((path) => arrived.includes(path))).toEqual([]);

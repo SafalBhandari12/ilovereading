@@ -1,10 +1,13 @@
-import { useEffect } from 'react';
+import { useLayoutEffect } from 'react';
 import type { CSSProperties, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { ReaderToolbar } from './reader-toolbar';
 
-/** The book gets the whole window. The rest of the app stays as it is behind it, out of sight and out of reach. */
+/**
+ * The book gets the whole window. The rest of the app stays as it is behind it, out of sight and out of reach.
+ * The shell ends this as well, because it gives the focus to another view before this part of the page hears of it.
+ */
 export function useWholeWindow(isShown: boolean) {
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isShown) return;
     const { dataset } = document.documentElement;
     dataset.reading = '';
@@ -26,7 +29,7 @@ export function ReaderFrame({ ref, tone, style, children, ...data }: {
   return <div ref={ref} className="reflow-reader" data-tone={tone} style={style} {...data}>{children}</div>;
 }
 
-const noTools = { mode: null, isTextReady: false, onMode: () => undefined, tools: [], panel: null, onPanel: () => undefined, fullscreen: null } as const;
+const noTools = { mode: null, isTextReady: false, onMode: () => undefined, tools: [], panel: null, onPanel: () => undefined, bookmark: null, fullscreen: null } as const;
 const noButtons = { current: {} };
 
 /** The reader while there is no book to show yet, or none at all. */

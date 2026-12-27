@@ -98,17 +98,17 @@ export function PageView({ shared: given, box, rotation, seen, distance, isDrawn
     >
       {isDrawn && <Drawing shared={shared} box={box} rotation={rotation} seen={seen} distance={distance} />}
       <div className="original-marks">
-        {highlights.map(({ id, box, color = 'yellow', text }, index) => {
+        {highlights.map(({ id, box, color = 'yellow', text, hasNote }, index) => {
           const isFirst = highlights.findIndex((other) => other.id === id) === index;
           const props = {
             className: 'original-highlight reflow-source-highlight', style: placeOf(box, rotation), 'data-highlight-id': id, 'data-color': color,
           };
           return isFirst && onHighlight ? (
             <button
-              key={index} type="button" {...props} aria-label={texts.highlight(text)}
+              key={index} type="button" {...props} data-note={hasNote || undefined} aria-label={texts.highlight(text, hasNote ?? false)}
               onClick={(event) => onHighlight(id, event.currentTarget.getBoundingClientRect(), true)}
             />
-          ) : <span key={index} {...props} />;
+          ) : <span key={index} {...props} data-note={(isFirst && hasNote) || undefined} />;
         })}
       </div>
       <PageTextLayer shared={shared} box={box} rotation={rotation} />

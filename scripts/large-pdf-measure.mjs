@@ -67,8 +67,8 @@ async function measure(name) {
   const page = context.pages()[0] ?? await context.newPage();
   let memory;
   try {
-    await page.goto('/app#reader');
-    const input = page.getByLabel('Open a PDF');
+    await page.goto('/app#library');
+    const input = page.getByLabel('Add PDFs');
     await page.getByRole('heading', { name: 'Storage on this device' }).waitFor();
     const session = browserName === 'chromium' ? await context.newCDPSession(page) : undefined;
     if (session) memory = await watchProcess(await rendererPid(context.browser()));
@@ -93,7 +93,7 @@ async function measure(name) {
     await stage('idle', async () => ({}));
     await stage('import', async () => {
       await input.setInputFiles(path);
-      await page.getByRole('status').filter({ hasText: `Added ${name}.pdf.` }).waitFor(patience);
+      await page.getByRole('status').filter({ hasText: `Added ${name}.pdf.` }).waitFor({ ...patience, state: 'attached' });
       const timings = await page.evaluate(() => Object.fromEntries(
         globalThis.performance.getEntriesByType('measure').map((entry) => [entry.name, Math.round(entry.duration)]),
       ));
@@ -103,6 +103,7 @@ async function measure(name) {
     const drawn = (number) => page.locator(`canvas[data-drawn][aria-label="Original page ${number}"]`);
     const prepared = performance.now();
     await stage('firstPage', async () => {
+      await page.getByRole('link', { name: `Open ${name}.pdf` }).click();
       await drawn(1).waitFor(patience);
       return {};
     });

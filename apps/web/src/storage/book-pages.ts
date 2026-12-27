@@ -13,7 +13,7 @@ import type { SavedPage, StoredBook, TextState } from './library-db';
 export const textVersions = { extraction: 2, ocr: 2 };
 
 /** The first page of a book also keeps the table of contents of the file, so that no list of books has to load it. */
-export type StoredPage = SavedPage & { outline?: OutlineEntry[] };
+type StoredPage = SavedPage & { outline?: OutlineEntry[] };
 
 /** Scanned pages are read again only for a new recognition, because each one takes seconds. */
 export const isCurrent = ({ extraction, ocr }: SavedPage) => (

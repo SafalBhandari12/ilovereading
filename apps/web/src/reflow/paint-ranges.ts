@@ -1,8 +1,8 @@
 import type { TextRange } from '../document/model';
 import { domFromRange } from './dom-selection';
 
-/** `reader-found` is a place somebody went to. */
-export type PaintName = 'reader-found';
+/** `reader-found` is a place somebody went to, `reader-held` the words that a note is being written for. */
+export type PaintName = 'reader-found' | 'reader-held';
 
 /** Marks text without changing the page, so that lines cannot move. Browsers without this show no mark. */
 export function paintRanges(name: PaintName, root: HTMLElement | null, ranges: readonly TextRange[] | null) {

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Locator, ReflowDocument, TextRange } from '../document/model';
+import { onPlaceWanted, takePlace } from '../go-to';
 import type { OriginalPlace } from '../original/types';
 import type { ReadingMode } from '../storage/reading';
 import type { TextStatus } from './book-file';
@@ -21,8 +22,13 @@ const returnMs = 120_000;
 
 /** Where the text was left for the original pages, so that coming straight back changes nothing. */
 type TextPlace = { locator: Locator | null; pageIndex: number };
-/** `from` is the page that the reader came to from the text, which always has a way back. */
-type Shown = { pageIndex: number; isLarge: boolean; place: OriginalPlace | null; from?: number | undefined };
+type Shown = {
+  pageIndex: number;
+  isLarge: boolean;
+  place: OriginalPlace | null;
+  /** The page that the reader came to from the text, which always has a way back. */
+  from?: number | undefined;
+};
 
 const pageOf = (locator: Locator | null | undefined) => locator?.source[0]?.pageIndex ?? 0;
 const namesPageOnly = ({ quote, ranges }: Locator) => quote.exact === '' && ranges.length === 0;
@@ -37,7 +43,8 @@ function placeIn(document: ReflowDocument, locator: Locator): { position: Locato
 }
 
 /** Whether the book or its original pages are shown, and every way from one place to another. */
-export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, reaches, onMoved, say }: {
+export function useReadingMode({ bookId, pdf, text, newer, status, hasFailed, reading, reaches, onMoved, say }: {
+  bookId: string | null;
   pdf: PDFDocumentProxy | null;
   text: BookText | null;
   /** A longer or better text that waits to be shown. */
@@ -66,6 +73,7 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
   const isUntouched = useUntouched(mode === 'text');
   const isPressing = usePressing();
   const leftAt = useRef(-Infinity);
+  const wanted = useRef<Locator | null>(null);
   const latestPosition = useRef(position);
   latestPosition.current = position;
   /** A page that is going over would land after the jump and undo it, so every way to another place ends it first. */
@@ -127,30 +135,46 @@ export function useReadingMode({ pdf, text, newer, status, hasFailed, reading, r
       const isLater = text.soFar !== null && pageIndex >= text.soFar.pages;
       if (!namesPageOnly(locator)) say({ text: isLater ? bookTexts.highlightNotYet : texts.placeOnOriginal, kind: 'brief' });
     }
-    (mode === 'text' ? leaveText : showPage)({ pageIndex, isLarge: false, place: { pageIndex, box: locator.source[0]?.boxes[0] } });
+    (mode === 'text' ? leaveText : showPage)({
+      pageIndex, isLarge: false, place: { pageIndex, box: locator.source[0]?.boxes[0] },
+    });
   }, [mode, text, leave, jumpInText, leaveText, showPage, say]);
 
   // What is shown first depends on what is stored: the text when there is one, unless the original was
   // being read, or fits this book better and nobody has chosen yet.
   useEffect(() => {
     if (mode || !pdf || !status || position === undefined) return;
+    wanted.current ??= bookId === null ? null : takePlace(bookId);
     const wasOriginal = position?.mode === 'original';
     const hasText = status.isReadable && !hasFailed;
     if (hasText && !wasOriginal && !text) return;
+    const target = wanted.current;
+    const place = hasText && !wasOriginal && text ? (target ? placeIn(text.document, target) : undefined) : null;
     hadTextPlace.current = position?.mode === 'text';
-    if (hasText && !wasOriginal && !(position === null && isAdvised)) {
-      cameByItself.current = position === null;
+    if (place !== null && !(position === null && isAdvised)) {
+      if (place) {
+        if (position) leave();
+        move('text', place.position);
+        setFound({ ranges: place.ranges });
+      }
+      cameByItself.current = position === null && !place;
       setMode('text');
       return;
     }
-    const locator = position?.locator ?? null;
+    const locator = target ?? position?.locator ?? null;
     const pageIndex = Math.min(pageOf(locator), pdf.numPages - 1);
-    setOriginal({ pageIndex, isLarge: false, place: null });
-    textPlace.current = wasOriginal ? null : { locator, pageIndex };
-    hasStarted.current = wasOriginal;
+    setOriginal({ pageIndex, isLarge: false, place: target ? { pageIndex, box: target.source[0]?.boxes[0] } : null });
+    textPlace.current = wasOriginal || target ? null : { locator, pageIndex };
+    hasStarted.current = wasOriginal || target !== null;
     shownSince.current = performance.now();
     setMode('original');
-  }, [mode, pdf, status, position, text, hasFailed, isAdvised]);
+  }, [mode, pdf, status, position, text, hasFailed, isAdvised, bookId, leave, move]);
+
+  useEffect(() => onPlaceWanted(() => {
+    if (!mode || bookId === null) return;
+    const locator = takePlace(bookId);
+    if (locator) goTo(locator);
+  }), [mode, bookId, goTo]);
 
   const showText = useCallback((isAsked: boolean) => {
     const place = textPlace.current;

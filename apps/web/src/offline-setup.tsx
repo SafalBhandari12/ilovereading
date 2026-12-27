@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ActionButton } from './action-button';
+import { Section } from './settings-view/section';
 
 type Progress = { doneBytes: number; totalBytes: number };
 type Report = {
@@ -157,8 +158,7 @@ export function OfflineSetup() {
   const buttonLabel = isCheck ? 'Checking…' : buttonLabels[status];
   const isBroken = status === 'incomplete' || status === 'failed';
   return (
-    <section aria-labelledby="offline-setup">
-      <h2 id="offline-setup">Offline use</h2>
+    <Section id="offline" title="Offline use">
       {supported ? (
         <>
           <p>Save the app, the samples, English text recognition and the dictionary in this browser, so they work without a connection.</p>
@@ -186,6 +186,6 @@ export function OfflineSetup() {
           <p role="status">{[statusText(status, result), status === 'ready' && updateSaved && updateText].filter(Boolean).join(' ')}</p>
         </>
       ) : <p>This copy of the app cannot be saved for offline use. That needs the published version at a secure (HTTPS) address.</p>}
-    </section>
+    </Section>
   );
 }

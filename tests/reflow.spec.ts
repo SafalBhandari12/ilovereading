@@ -2,16 +2,17 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import {
-  changeText, choose, chooser, closePanel, fixture, hasInk, marks, message, openEmptyReader, openPanel, openSample, original, originalStatus, pageStatus,
-  phraseBox, selectWithMouse, showBook, showOriginal, showWholeBook, shownPages, stage,
+  changeText, choose, chooser, closePanel, fixture, hasInk, marks, message, openAdded, openEmptyLibrary, openLibrary, openPanel, openPdf, openSample, original, originalStatus, pageStatus,
+  phraseBox, selectWithMouse, showBook, showOriginal, showWholeBook, shownPages, stage, withoutBackgroundWork,
 } from './reader-page';
+import { setPreparation } from './library-page';
 import { writePdf } from './reflow-pdf';
 
 const novel = fixture('novel.pdf');
 
 async function openFixture(page: Page, name: string) {
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(fixture(name));
+  await openEmptyLibrary(page);
+  await openPdf(page, fixture(name));
   await showBook(page);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
@@ -79,8 +80,8 @@ test.describe('reading a local PDF as a book', () => {
       external.push(route.request().url());
       return route.abort();
     });
-    await page.goto('/app#reader');
-    await page.getByLabel('Open a PDF').setInputFiles(novel);
+    await openLibrary(page);
+    await openPdf(page, novel);
     await expect(pageStatus(page)).toContainText('Pages 1–2');
 
     const quote = 'dark one stood at the corner of Tallow Street, where the pavement dipped';
@@ -112,10 +113,9 @@ test.describe('reading a local PDF as a book', () => {
     };
     expect(await wholeHighlight()).toBe(quote);
 
-    await expect(page.getByRole('button', { name: 'Highlights (1)' })).toBeVisible();
-    const panel = await openPanel(page, 'Highlights');
-    await expect(panel).toContainText('Saved on this device.');
-    await panel.getByRole('button', { name: 'Go to' }).click();
+    await expect(page.getByRole('button', { name: 'Notes (1)' })).toBeVisible();
+    const panel = await openPanel(page, 'Notes');
+    await panel.getByRole('button', { name: /^Go to this place/ }).click();
     await closePanel(panel);
     await marks(page).first().click();
     await page.getByRole('button', { name: 'Remove highlight' }).click();
@@ -129,7 +129,7 @@ test.describe('reading a local PDF as a book', () => {
     expect(await copiedText(page)).toBe('brass door afterwards.\n\n“You are late,” said a voice from the step of the chandler’s shop.');
     await page.getByRole('button', { name: 'Highlight', exact: true }).click();
     await expect(marks(page)).toHaveText(['brass door afterwards.', '“You are late,” said a voice from the step of the chandler’s shop.']);
-    await expect(page.getByRole('button', { name: 'Highlights (1)' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Notes (1)' })).toBeVisible();
   });
 
   test('the reading position is an anchor and does not drift', async ({ page }) => {
@@ -235,8 +235,8 @@ test.describe('reading a local PDF as a book', () => {
     await expect(stage(page)).toBeFocused();
     await expect(pageStatus(page)).toContainText('Pages 1–2');
 
-    await page.getByRole('button', { name: 'Highlights (1)' }).press('Enter');
-    await page.getByRole('region', { name: 'Highlights' }).getByRole('button', { name: 'Remove' }).press('Enter');
+    await page.getByRole('button', { name: 'Notes (1)' }).press('Enter');
+    await page.getByRole('region', { name: 'Notes' }).getByRole('button', { name: /^Delete/ }).press('Enter');
     await expect(marks(page)).toHaveCount(0);
     await page.keyboard.press('Escape');
   });
@@ -279,8 +279,8 @@ test.describe('reading a local PDF as a book', () => {
 
   test('a long book stays responsive and mounts only nearby pages', async ({ page }) => {
     test.setTimeout(120_000);
-    await page.goto('/app#reader');
-    await page.getByLabel('Open a PDF').setInputFiles({ name: 'long.pdf', mimeType: 'application/pdf', buffer: longPdf(140) });
+    await openLibrary(page);
+    await openPdf(page, { name: 'long.pdf', mimeType: 'application/pdf', buffer: longPdf(140) });
     await showWholeBook(page, 90_000);
     await expect(pageStatus(page)).toContainText('Pages 1–2');
     const words = await page.locator('.reflow-progress').textContent();
@@ -313,19 +313,21 @@ test.describe('reading a local PDF as a book', () => {
   });
 
   test('says what went wrong with an unreadable file and recovers', async ({ page }) => {
-    await page.goto('/app#reader');
-    await page.getByLabel('Open a PDF').setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
+    await openLibrary(page);
+    await chooser(page).setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
     await expect(page.getByRole('alert')).toHaveText('broken.pdf is not a PDF.');
-    await page.getByRole('button', { name: 'Sample novel' }).click();
+    await expect(openAdded(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'A short novel' }).click();
+    await openAdded(page).click();
     await expect(pageStatus(page)).toContainText('Pages 1–2');
   });
 });
 
 test('offers the original pages when the PDF opens but its text cannot be prepared', async ({ page }) => {
-  await page.goto('/app#reader');
+  await openLibrary(page);
   // The part of the app that prepares the text does not arrive.
   await page.route('**/assets/recognize-page*', (route) => route.abort());
-  await page.getByLabel('Open a PDF').setInputFiles(fixture('two-column.pdf'));
+  await openPdf(page, fixture('two-column.pdf'));
   await expect(page.getByRole('alert')).toHaveText('The PDF opened, but its text could not be prepared for reading as a book. You can still read the original pages.');
   await expect(original(page).getByRole('group', { name: 'Original page 1' })).toBeFocused();
   await expect.poll(() => hasInk(original(page).getByRole('img', { name: 'Original page 1' }))).toBe(true);
@@ -341,8 +343,8 @@ test('offers the original pages when the PDF opens but its text cannot be prepar
 });
 
 test('says that a file is damaged when it cannot be opened at all', async ({ page }) => {
-  await page.goto('/app#reader');
-  await page.getByLabel('Open a PDF').setInputFiles(fixture('corrupt.pdf'));
+  await openLibrary(page);
+  await openPdf(page, fixture('corrupt.pdf'));
   await expect(page.getByRole('alert')).toHaveText('This PDF is damaged or incomplete, so it could not be opened. Try another copy of the file.');
 });
 
@@ -440,10 +442,8 @@ test.describe('on a phone', () => {
 
 test('reads scanned pages with OCR and places them with the digital text', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.goto('/app#reader');
-  await page.getByLabel('Open a PDF').setInputFiles(
-    fixture('mixed-scan.pdf'),
-  );
+  await openLibrary(page);
+  await openPdf(page, fixture('mixed-scan.pdf'));
   await showBook(page, 45_000);
   await expect(pageStatus(page)).toContainText(/Pages? 1/, { timeout: 45_000 });
   await changeText(page, (panel) => choose(panel, 'Scroll'));
@@ -525,8 +525,8 @@ test.describe('keyboard and focus', () => {
 
     test('the end of a long book is its last page, not the last one that is ready', async ({ page }) => {
       test.setTimeout(120_000);
-      await openEmptyReader(page);
-      await chooser(page).setInputFiles({ name: 'long.pdf', mimeType: 'application/pdf', buffer: longPdf(120) });
+      await openEmptyLibrary(page);
+      await openPdf(page, { name: 'long.pdf', mimeType: 'application/pdf', buffer: longPdf(120) });
       await showWholeBook(page, 90_000);
       await pressAtOnce(page, ['End']);
       await page.reload();
@@ -561,20 +561,27 @@ test.describe('keyboard and focus', () => {
     });
   });
 
-  test('removing highlights moves the focus to the next one and then to Close', async ({ page }) => {
+  test('removing highlights by keyboard keeps the focus in the panel, on the way back first', async ({ page }) => {
     await openSample(page);
     for (const [first, last] of [['Oriel Vance', 'counted lamps'], ['dark one', 'corner of']] as const) {
       await selectWithMouse(page, first, last);
       await page.getByRole('button', { name: 'Highlight', exact: true }).click();
       await expect(stage(page)).toBeFocused();
     }
-    await expect(page.getByRole('button', { name: 'Highlights (2)' })).toBeVisible();
-    const panel = await openPanel(page, 'Highlights');
-    await panel.getByRole('button', { name: 'Remove' }).first().press('Enter');
-    await expect(panel.getByRole('listitem')).toHaveCount(1);
-    await expect(panel.getByRole('button', { name: 'Remove' })).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Notes (2)' })).toBeVisible();
+    const panel = await openPanel(page, 'Notes');
+    await panel.getByRole('button', { name: /^Delete/ }).first().press('Enter');
+    await expect(marks(page)).toHaveCount(1);
+    const undo = panel.getByRole('button', { name: 'Undo' });
+    await expect(undo).toBeFocused();
     await page.keyboard.press('Enter');
-    await expect(panel.getByRole('button', { name: 'Close' })).toBeFocused();
+    await expect(marks(page)).toHaveCount(2);
+    await expect.poll(() => panel.evaluate((element) => element.contains(document.activeElement))).toBe(true);
+    for (const left of [1, 0]) {
+      await panel.getByRole('button', { name: /^Delete/ }).first().press('Enter');
+      await expect(marks(page)).toHaveCount(left);
+      await expect(undo).toBeFocused();
+    }
   });
 
   test('a link on a page gives the focus back when its page turns or is laid out again', async ({ page }) => {
@@ -632,8 +639,9 @@ test.describe('keyboard and focus', () => {
   test('the focus outline is drawn on top of the paper on every side', async ({ page }) => {
     // On a phone the paper reaches the edges of the reading area.
     await page.setViewportSize({ width: 360, height: 740 });
-    await page.goto('/app#reader');
-    await page.getByRole('button', { name: 'Sample novel' }).press('Enter');
+    await openLibrary(page);
+    await page.getByRole('button', { name: 'A short novel' }).press('Enter');
+    await openAdded(page).press('Enter');
     await expect(pageStatus(page)).toContainText('Page 1');
     await expect(stage(page)).toBeFocused();
     const box = (await stage(page).boundingBox())!;
@@ -948,8 +956,8 @@ test.describe('on a narrow touch screen', () => {
   test('a very long file name leaves everything in place', async ({ page }) => {
     const name = `${'The Extraordinarily Long and Winding Title of a Book '.repeat(3).slice(0, 129)}.pdf`;
     expect(name).toHaveLength(133);
-    await page.goto('/app#reader');
-    await page.getByLabel('Open a PDF').setInputFiles({ name, mimeType: 'application/pdf', buffer: readFileSync(novel) });
+    await openLibrary(page);
+    await openPdf(page, { name, mimeType: 'application/pdf', buffer: readFileSync(novel) });
     await expect(pageStatus(page)).toContainText('Page 1 of');
     const outside = await page.evaluate(() => [...document.querySelectorAll('.reflow-reader, .reflow-reader button, .reflow-stage, .reflow-page:not([inert])')]
       .filter((element) => element.getBoundingClientRect().right > 360.5 || element.getBoundingClientRect().left < -0.5).length);
@@ -978,8 +986,8 @@ test.describe('on a narrow touch screen', () => {
   test('a page shown as a picture can be enlarged', async ({ page }) => {
     // Without its model OCR fails, and the scan stays a picture.
     await page.route('**/*traineddata*', (route) => route.abort());
-    await page.goto('/app#reader');
-    await page.getByLabel('Open a PDF').setInputFiles(fixture('noisy-scan.pdf'));
+    await openLibrary(page);
+    await openPdf(page, fixture('noisy-scan.pdf'));
     await showBook(page);
     await expect(pageStatus(page)).toContainText('Page 1 of 1', { timeout: 30_000 });
     const picture = shownPages(page).getByRole('img', { name: 'Whole page from PDF page 1, shown as a picture' });
@@ -1046,32 +1054,33 @@ test('a low window keeps a readable area, and its bars come back with a click', 
 });
 
 test('a file that is given up or replaced takes its worker with it', async ({ page }) => {
+  test.setTimeout(150_000);
   // PDF.js searches a damaged file from end to end, and does not listen while it does.
   const buffer = Buffer.from('1 0 obj\n<<\n'.repeat(2_600_000));
   buffer.write('%PDF-1.4\n');
   const path = test.info().outputPath('endless.pdf');
   writeFileSync(path, buffer);
-  for (const { view, label } of [{ view: 'reader', label: 'Open a PDF' }, { view: 'inspect', label: 'Local PDF' }]) {
+  for (const { view, label } of [{ view: 'library', label: 'Add PDFs' }, { view: 'inspect', label: 'Local PDF' }]) {
     await page.goto('about:blank');
     await page.goto(`/app#${view}`);
+    const isLibrary = view === 'library';
     const choose = page.getByLabel(label);
+    if (isLibrary) await setPreparation(page, false);
     for (let turn = 0; turn < 3; turn += 1) {
       // The reader has the whole window, so another book means leaving this one.
-      if (view === 'reader' && turn > 0) {
-        await page.getByRole('button', { name: 'Cancel' }).click();
-        await page.evaluate(() => { location.hash = '#reader'; });
-      }
+      if (isLibrary && turn > 0) await page.getByRole('button', { name: 'Cancel' }).click();
       await choose.setInputFiles(path);
-      if (view === 'reader') {
-        await expect(page.getByRole('progressbar', { name: 'Copy progress' })).toBeVisible();
-        await expect(page.getByRole('progressbar')).toHaveCount(0, { timeout: 20_000 });
+      if (isLibrary) {
+        await expect(page.getByRole('progressbar', { name: 'Progress of endless.pdf' })).toBeVisible();
+        await openAdded(page).click({ timeout: 20_000 });
         await expect(page.getByText('Opening PDF…')).toBeVisible();
       }
       await expect.poll(() => page.workers().length).toBeGreaterThan(0);
       await page.waitForTimeout(300);
     }
-    await expect.poll(() => page.workers().length, { timeout: 5000 }).toBe(1);
-    if (view === 'reader') {
+    // The library itself looks for a cover with one more, for at most half a minute.
+    await expect.poll(() => page.workers().length, { timeout: isLibrary ? 40_000 : 5000 }).toBe(1);
+    if (isLibrary) {
       await page.getByRole('button', { name: 'Cancel' }).click();
       await expect.poll(() => page.workers().length, { timeout: 5000 }).toBe(0);
     }
@@ -1079,15 +1088,16 @@ test('a file that is given up or replaced takes its worker with it', async ({ pa
 });
 
 test('says that a sample needs a connection when it is not saved', async ({ page }) => {
-  await page.goto('/app#reader');
+  await openLibrary(page);
   await page.route('**/fixtures/*.pdf', (route) => route.abort());
-  await page.getByRole('button', { name: 'Sample novel' }).click();
+  await page.getByRole('button', { name: 'A short novel' }).click();
   await expect(page.getByRole('alert')).toHaveText('The sample could not be loaded. Check your connection and try again.');
 });
 
 test('reports each page as it starts and always says when text came from a scan', async ({ page }) => {
   test.setTimeout(60_000);
-  await page.goto('/app#reader');
+  await withoutBackgroundWork(page);
+  await openLibrary(page);
   await page.evaluate(() => {
     const state = window as unknown as { steps: string[] };
     state.steps = [];
@@ -1098,7 +1108,7 @@ test('reports each page as it starts and always says when text came from a scan'
       if (opening && state.steps.at(-1) !== step) state.steps.push(step);
     }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
   });
-  await page.getByLabel('Open a PDF').setInputFiles(fixture('clean-scan.pdf'));
+  await openPdf(page, fixture('clean-scan.pdf'));
   await showBook(page, 45_000);
   await expect(pageStatus(page)).toContainText('Page 1 of', { timeout: 45_000 });
   const steps = await page.evaluate(() => (window as unknown as { steps: string[] }).steps);

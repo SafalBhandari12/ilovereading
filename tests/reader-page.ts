@@ -8,21 +8,27 @@ export const fixture = (name: string) => fileURLToPath(new URL(`../apps/web/publ
 /** Playwright's WebKit for Windows lacks parts that the one for macOS has. A test that needs them says which. */
 export const isWindowsWebkit = (browserName: string) => browserName === 'webkit' && process.platform === 'win32';
 
-export const chooser = (page: Page) => page.getByLabel('Open a PDF');
+/** The hidden input behind “Add PDFs”. */
+export const chooser = (page: Page) => page.getByLabel('Add PDFs');
+/** What is being added and what became of it. */
+export const queue = (page: Page) => page.getByRole('region', { name: /^(Adding|Added) books$/ });
 export const stage = (page: Page) => page.getByRole('group', { name: 'Book text' });
 export const pageStatus = (page: Page) => page.locator('.reflow-progress').getByRole('status');
 /** The pages of the PDF as they are. */
 export const original = (page: Page) => page.getByRole('region', { name: 'Original pages' });
 export const originalStatus = (page: Page) => original(page).getByRole('status').filter({ hasText: /^Original page \d/ });
-export const books = (page: Page) => page.getByRole('list', { name: 'Stored books' }).getByRole('listitem');
-export const bookNamed = (page: Page, name: string) => books(page).filter({ has: page.getByRole('heading', { name, exact: true }) });
 export const announcement = (page: Page, text: string | RegExp) => page.getByRole('status').filter({ hasText: text });
 
 /** A page of the same address without the app, which would open its database at once. */
 export const quiet = '/licenses/THIRD-PARTY.txt';
 
-/** Opens the reader without any stored book, for tests that open the same PDF more than once. */
-export async function openEmptyReader(page: Page) {
+export async function openLibrary(page: Page) {
+  await page.goto('/app#library');
+  await expect(page.getByRole('heading', { name: 'Storage on this device' })).toBeVisible();
+}
+
+/** Opens the library without any stored book, for tests that open the same PDF more than once. */
+export async function openEmptyLibrary(page: Page) {
   await page.goto(quiet);
   const left = await page.evaluate(async () => {
     for (const { name } of await indexedDB.databases()) {
@@ -41,8 +47,27 @@ export async function openEmptyReader(page: Page) {
     return [...(await indexedDB.databases()).map(({ name }) => name), ...await names()];
   });
   expect(left).toEqual([]);
-  await page.goto('/app#reader');
+  await openLibrary(page);
 }
+
+type Chosen = Parameters<Locator['setInputFiles']>[0];
+
+/** The way from a book that was just added into it. */
+export const openAdded = (page: Page) => queue(page).getByRole('link', { name: /^Open / });
+
+/** Adds one PDF in the library that is shown, and opens it from there. Does not wait for its pages or its text. */
+export async function openPdf(page: Page, file: Chosen) {
+  await chooser(page).setInputFiles(file);
+  await openAdded(page).click({ timeout: 60_000 });
+}
+
+/**
+ * Leaves the work on closed books to another tab, which never does it. For tests that watch how a book is
+ * prepared by the reader, or that change its records by hand. Call it before the app is opened.
+ */
+export const withoutBackgroundWork = (page: Page) => page.addInitScript(() => {
+  void navigator.locks?.request('reader-background', () => new Promise(() => undefined));
+});
 
 /** Waits for the text, which only takes over by itself when it is ready within a few seconds. */
 export async function showBook(page: Page, timeout = 30_000) {
@@ -58,13 +83,6 @@ export async function reload(page: Page) {
   await page.reload();
 }
 
-/** Goes back to the page of the reader with its list of books. */
-export async function closeBook(page: Page) {
-  await page.getByRole('button', { name: 'Back to your books' }).first().click();
-  await expect(page).toHaveURL(/#reader$/);
-  await expect(page.getByRole('heading', { name: 'Books on this device' })).toBeVisible();
-}
-
 const viewButton = (page: Page, name: 'Original' | 'Book') => page.getByRole('group', { name: 'View' }).getByRole('button', { name, exact: true });
 
 export async function showOriginal(page: Page) {
@@ -72,8 +90,8 @@ export async function showOriginal(page: Page) {
   await expect(original(page)).toBeVisible();
 }
 
-/** Highlights and the panel about the text carry a number in their name. */
-export async function openPanel(page: Page, name: 'Contents' | 'Highlights' | 'Appearance' | 'About this text') {
+/** Notes and the panel about the text carry a number in their name. */
+export async function openPanel(page: Page, name: 'Contents' | 'Notes' | 'Appearance' | 'About this text') {
   // Bars that have left come back with a click on the page.
   if (await page.locator('.reflow-reader[data-bare]').count() > 0) await stage(page).click();
   const tool = name === 'About this text' ? /^(About this text|Check text)/ : new RegExp(`^${name}`);
@@ -113,10 +131,14 @@ export const shownPages = (page: Page) => page.locator('.reflow-page:not([inert]
 export const message = (page: Page) => page.locator('.reflow-message');
 export const marks = (page: Page) => page.locator('.reflow-page:not([inert]) mark');
 
-export async function openSample(page: Page, name: 'Sample novel' | 'Sample two-column paper' = 'Sample novel') {
+/** What the library calls the two PDFs that come with the app. */
+const sampleLabels = { 'Sample novel': 'A short novel', 'Sample two-column paper': 'A paper with two columns' } as const;
+
+export async function openSample(page: Page, name: keyof typeof sampleLabels = 'Sample novel') {
   // Without the stored book, which would open at the place where it was left.
-  await openEmptyReader(page);
-  await page.getByRole('button', { name }).click();
+  await openEmptyLibrary(page);
+  await page.getByRole('button', { name: sampleLabels[name] }).click();
+  await openAdded(page).click();
   await showBook(page);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
@@ -183,25 +205,27 @@ export const hasInk = (canvas: Locator) => canvas.evaluate((element: HTMLCanvasE
   return data.some((value, index) => index % 4 === 0 && value < 128 && data[index + 3] === 255);
 });
 
-export async function openStorage(page: Page) {
-  await page.goto('/app#reader');
-  await expect(page.getByRole('heading', { name: 'Storage on this device' })).toBeVisible();
-}
-
-/** What is really in the private file system, read without any app code. */
+/** Which files are really stored, in the private file system or in the database that replaces it, read without any app code. */
 export function privateFiles(page: Page) {
   return page.evaluate(async () => {
-    const root = await navigator.storage.getDirectory();
-    const directory = await root.getDirectoryHandle('reader-files', { create: true });
-    const entries = (directory as unknown as { values(): AsyncIterable<FileSystemFileHandle> }).values();
     const files: { name: string; size: number }[] = [];
+    // Playwright's WebKit has no private files on Windows.
+    const directory = await navigator.storage.getDirectory().then((root) => root.getDirectoryHandle('reader-files', { create: true }), () => null);
+    const entries = (directory as unknown as { values(): AsyncIterable<FileSystemFileHandle> } | null)?.values() ?? [];
     for await (const handle of entries) files.push({ name: handle.name, size: (await handle.getFile()).size });
-    return files;
+    if (!(await indexedDB.databases()).some(({ name }) => name === 'reader-file-chunks')) return files;
+    const open = indexedDB.open('reader-file-chunks');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const request = open.result.transaction('files').objectStore('files').getAll() as IDBRequest<{ id: string; size: number }[]>;
+    await new Promise((resolve) => { request.onsuccess = resolve; });
+    open.result.close();
+    return [...files, ...request.result.map(({ id, size }) => ({ name: id, size }))];
   });
 }
 
+/** Every store with something about one book. */
 export const bookStores = ['pages', 'annotations', 'positions', 'details', 'coverage', 'search', 'sessions', 'corrections', 'assets'] as const;
-export type StoreName = 'books' | 'imports' | 'preferences' | typeof bookStores[number];
+export type StoreName = 'books' | 'imports' | 'collections' | 'tags' | 'drafts' | 'preferences' | typeof bookStores[number];
 
 /** All records of one store of the library, read without any app code. */
 export function records<T>(page: Page, store: StoreName) {

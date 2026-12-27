@@ -48,11 +48,13 @@ const isZoomed = () => (window.visualViewport?.scale ?? 1) > 1.01;
 const interactive = 'button, a, input, mark, [role="button"], .reflow-crop, .reflow-inline';
 const ease = (share: number) => (share < 0.5 ? 2 * share * share : 1 - (2 - 2 * share) ** 2 / 2);
 
-export function PagedView({ layout, spread, style, speed, onLand, onTurn, onRest, onTap, renderPage, ref }: {
+export function PagedView({ layout, spread, style, speed, bookmarked, onLand, onTurn, onRest, onTap, renderPage, ref }: {
   layout: BookLayout;
   spread: number;
   style: TurnStyle;
   speed: ReaderSettings['turnSpeed'];
+  /** Pages with a ribbon. */
+  bookmarked: ReadonlySet<number>;
   onLand: (spread: number) => void;
   /** A page starts to go over. */
   onTurn: () => void;
@@ -385,6 +387,7 @@ export function PagedView({ layout, spread, style, speed, onLand, onTurn, onRest
                 >
                   <div className="reflow-page-text reflow-text">{renderPage(page)}</div>
                   <span className="reflow-folio" aria-hidden="true">{page + 1}</span>
+                  {bookmarked.has(page) && <span className="reflow-ribbon" aria-hidden="true" />}
                   <span className="reflow-shade" aria-hidden="true" style={role && role !== 'still' ? shadeStyle : undefined} />
                 </div>
               </div>

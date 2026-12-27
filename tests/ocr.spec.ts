@@ -46,7 +46,7 @@ async function observeNetwork(context: BrowserContext, baseURL: string | undefin
 
 test('recognizes a raster-only local PDF using the same-origin English model', async ({ page, baseURL }) => {
   const network = await observeNetwork(page.context(), baseURL);
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   await page.getByLabel('Local PDF').setInputFiles(cleanScan);
 
   const source = page.getByRole('img', { name: 'Source page 1' });
@@ -75,7 +75,7 @@ test('recognizes a raster-only local PDF using the same-origin English model', a
 test('uses the digital layer until forced and classifies raster and blank pages independently', async ({ page, baseURL }) => {
   test.setTimeout(60_000);
   const network = await observeNetwork(page.context(), baseURL);
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   await page.getByLabel('Local PDF').setInputFiles(mixedScan);
 
   const ocr = page.getByRole('region', { name: 'English OCR' });
@@ -127,7 +127,7 @@ test('keeps the source visible when the English model is unavailable and recover
   test.setTimeout(60_000);
   const network = await observeNetwork(page.context(), baseURL);
   network.blockModel = true;
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   await page.getByLabel('Local PDF').setInputFiles(cleanScan);
 
   const ocr = page.getByRole('region', { name: 'English OCR' });
@@ -149,7 +149,7 @@ test('cancels a pending model load and recognizes the page on retry', async ({ p
   let releaseModel: () => void = () => undefined;
   network.holdModelUntil = new Promise<void>((resolve) => { releaseModel = resolve; });
 
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   const ocr = page.getByRole('region', { name: 'English OCR' });
   try {
     await page.getByLabel('Local PDF').setInputFiles(cleanScan);
@@ -173,7 +173,7 @@ test('cancels a pending model load and recognizes the page on retry', async ({ p
 test('recognizes the noisy print scan and the sideways scan after source rotation', async ({ page, baseURL }) => {
   test.setTimeout(60_000);
   const network = await observeNetwork(page.context(), baseURL);
-  await page.goto('/app');
+  await page.goto('/app#inspect');
   const ocr = page.getByRole('region', { name: 'English OCR' });
   await page.getByRole('button', { name: 'Noisy scan sample', exact: true }).click();
   await expect(ocr.getByRole('status')).toHaveText('OCR complete.', { timeout: ocrTimeout });

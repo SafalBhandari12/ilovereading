@@ -1,6 +1,6 @@
 # Reflow handoff
 
-The reader at `/app#reader` stores a PDF, shows its original pages at once, prepares its text in the background, and shows that as a paginated or scrolling book. An open stored book has the address `#reader/<bookId>`. Decisions are in [ADR 0007](../adr/0007-pagination-and-page-turn.md), [ADR 0010](../adr/0010-stored-books-and-resumable-text.md) and, for the shell, the settings and the page turn, [ADR 0011](../adr/0011-reader-shell-and-settings.md).
+The reader shows the original pages of a PDF at once, prepares its text in the background, and shows that as a paginated or scrolling book. An open stored book has the address `#reader/<bookId>`. `#reader` alone belongs to a file that is read once without being stored (`readOnce` in `go-to.ts`). Without such a file it leads to the [library](library.md), the only place where books are added. Decisions are in [ADR 0007](../adr/0007-pagination-and-page-turn.md), [ADR 0010](../adr/0010-stored-books-and-resumable-text.md) and, for the shell, the settings and the page turn, [ADR 0011](../adr/0011-reader-shell-and-settings.md).
 
 ## Interfaces
 
@@ -8,20 +8,20 @@ All files are in `apps/web/src/reflow/`.
 
 | File | Use |
 | --- | --- |
-| `reader-panel.tsx` | The view: choosing a file, the list of books, the address, and which book is open. |
+| `reader-panel.tsx` | The view: the address, which book is open, and why it cannot be. |
 | `book-view.tsx` | Loads everything one open book needs, and says what is wrong until it can be shown. |
 | `book-shell.tsx` | The open book in the whole window: bars, notices, one panel, and the text or the original pages of [`original/`](original-view.md). |
 | `reader.tsx` | The text on its pages, and the bar with the place in it. |
 | `reader-toolbar.tsx`, `reader-progress.tsx`, `reader-notices.tsx`, `reader-frame.tsx` | The bars, the notices and the frame. They get values and know nothing about books. |
-| `reader-panels.ts`, `reader-panel-body.tsx`, `reader-panel-frame.tsx` | Which panels there are, what is in them, and the column or sheet around them. |
-| `use-reading-mode.ts` | Original or text, jumps to a place, and the way back. |
-| `use-mark-actions.ts`, `use-original-menu.ts`, `use-chapters.ts` | What the menus and the contents do. |
+| `reader-panels.tsx`, `reader-panel-body.tsx`, `reader-panel-frame.tsx` | Which panels there are, how they are connected with the book, and the column or sheet around them. Parts of other folders are loaded when their panel opens. |
+| `use-reading-mode.ts` | Original or text, places asked for with `go-to.ts`, jumps, and the way back. |
+| `use-mark-actions.ts`, `use-bookmark.ts`, `use-original-menu.ts`, `use-chapters.ts` | What the menus, the bookmark button and the contents do. |
 | `use-controls.ts`, `use-fullscreen.ts` | Bars that hide, and full screen with a stand-in where the browser has none. |
-| `settings.ts`, `settings-store.ts`, `paper-colours.ts`, `reader-controls.tsx` | The settings and the sizes that follow from them, how they are stored and repaired, contrast, and the panel “Appearance”. |
+| `settings.ts`, `settings-store.ts`, `paper-colours.ts`, `reader-controls.tsx` | The settings and the sizes that follow from them, how they are stored and repaired, contrast, and the panel “Appearance”. The settings page uses the last one too. |
 | `book-file.ts` | `BookFile`, all that the reader needs from a book. `storedFile` works on the storage, `temporaryFile` keeps everything in memory. |
 | `use-book-pdf.ts` | Opens the PDF, asks for a password, and opens the file again when PDF.js holds too much of it. |
 | `use-book-text.ts` | Loads the text or prepares it, with progress, stop, retry and the switch to a newer text. |
-| `use-annotations.ts`, `use-position.ts` | Highlights and the reading place. Highlights are stored first and shown after that. A move that the reader did not ask for is shown and not stored. |
+| `use-annotations.ts`, `use-position.ts` | Highlights, notes, bookmarks and the reading place. Marks are stored first and shown after that. A move that the reader did not ask for is shown and not stored. |
 | `use-held-keys.ts` | Keys pressed while the text is laid out or while a page goes over. They wait and are done in order. |
 | `open-book.ts`, `text-worker.ts`, `build-text.ts` | Build the book from its pages in a worker, because 1,000 pages take seconds. The result is a `BookText`, see below. |
 | `text-parts.ts`, `use-quiet-take-over.ts`, `use-untouched.ts` | When the pages read so far become a text of their own, and when a longer one replaces it without asking. Never while somebody presses something. |
@@ -45,8 +45,8 @@ All files are in `apps/web/src/reflow/`.
 - An open book sets `data-reading` on `<html>`, which hides the rest of the app.
 - `.reflow-reader` says what is going on: `data-tone`, `data-mode` (`text`, `original`), `data-controls` (`always`, `auto`), `data-bare` while the bars are away, `data-panel`.
 - `reader-shell.css` is the bars and panels and uses the colours of the app. `reader.css` is the book and uses `--paper`, `--ink`, `--desk` and the like. Keep them apart, or the theme gets into the paper.
-- A new panel needs its name in `ToolName` and a button (`reader-toolbar.tsx`), a title in `reader-texts.ts` and a case in `reader-panel-body.tsx`.
-- The functions of `useAnnotations` return the sentence to show when saving failed.
+- A new panel needs an entry in `OpenPanel` and `panelTitle` (`reader-panels.tsx`) and a case in `reader-panel-body.tsx`. A tool also needs a button in `book-shell.tsx`.
+- `strict` of `useAnnotations` rejects when saving failed, for forms that keep what was typed. The other functions return the sentence to show.
 - Nothing above or below the book may change its height while a text is shown, because every new height is a new layout. Notices over the text lie on its lower margin for that reason.
 - `settings` that move text belong in `layoutKey`. The others must not be there.
 - Whoever leads to another place, to the other view or away from the text ends the turn under way first, with `endTurn` of `use-reading-mode.ts`. `leave`, `goTo`, `goBack` and `showOriginal` do it. A turn that lands later would undo the jump.
@@ -72,6 +72,8 @@ In a long book the advice can come late, when a text without it is already on sc
 - Somebody reads already: the page stays. A notice gives the reason and offers “Show the original pages” or “Keep reading here”. It is there again after a reload until it is answered.
 
 Whoever left off in the text counts as reading, also when the book was closed while it was prepared. Each choice between text and original answers the advice, and `adviceSeen` in the stored position keeps that. The panel “About this text” goes on giving the reason.
+
+A place that the reader asked for, like a note in the list of all notes, counts as a choice of the text.
 
 ### Reading before the last page is ready
 

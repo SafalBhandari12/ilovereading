@@ -1,4 +1,7 @@
 export const importLock = (id: string) => `reader-import-${id}`;
+/** Shared by all tabs in which somebody reads at the moment, and by those that add files. */
+export const readingLock = 'reader-reading';
+export const addingLock = 'reader-adding';
 export const processingLock = (bookId: string) => `reader-process-${bookId}`;
 
 const abandonedAfterMs = 2 * 60_000;
@@ -47,6 +50,21 @@ export async function whenFree(name: string, signal: AbortSignal, onWaiting: () 
   } finally {
     globalThis.clearTimeout(timer);
   }
+}
+
+/** Held together with other tabs until the returned function is called. The browser releases it if the tab dies. */
+export function holdShared(name: string): () => void {
+  let release: () => void = () => undefined;
+  const isDone = new Promise<void>((resolve) => { release = resolve; });
+  lockManager()?.request(name, { mode: 'shared' }, () => isDone).catch(() => undefined);
+  return release;
+}
+
+/** Resolves once nobody holds the lock. Without Web Locks the caller has to look again after a moment. */
+export async function whenUnused(name: string, signal: AbortSignal): Promise<void> {
+  const locks = lockManager();
+  if (locks) await locks.request(name, { signal }, () => undefined);
+  else await new Promise((resolve) => { globalThis.setTimeout(resolve, 500); });
 }
 
 /** Without Web Locks, a journal entry counts as live while its owner keeps updating it. */

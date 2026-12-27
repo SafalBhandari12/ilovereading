@@ -9,14 +9,17 @@ const touchHandle = 22;
 
 export const highlightColours: readonly HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
 
-/** What can be done with selected words or a highlight. */
+/** What can be done with selected words or a highlight. What is left out is not offered. */
 export type MenuActions = {
   /** The first is the one that “Highlight” uses. */
   colour: HighlightColor;
   onColour: (colour: HighlightColor) => void;
+  onNote: () => void;
   onCopy: () => void;
+  onCorrect?: (() => void) | undefined;
   /** Set for a highlight that exists. */
   onRemove?: (() => void) | undefined;
+  hasNote?: boolean;
 };
 
 /** Arrow keys go from button to button, as in any toolbar. */
@@ -34,7 +37,7 @@ export function SelectionMenu({ place, actions, ref }: {
   actions: MenuActions;
   ref: RefObject<HTMLDivElement | null>;
 }) {
-  const { colour, onColour, onCopy, onRemove } = actions;
+  const { colour, onColour, onNote, onCopy, onCorrect, onRemove, hasNote } = actions;
   const isHighlight = onRemove !== undefined;
 
   useLayoutEffect(() => {
@@ -51,7 +54,7 @@ export function SelectionMenu({ place, actions, ref }: {
     const top = Math.min(Math.max(gap, isAbove ? above : below), clientHeight - height - gap);
     box.style.insetInlineStart = `${left}px`;
     box.style.insetBlockStart = `${top}px`;
-  }, [place, ref, isHighlight]);
+  }, [place, ref, isHighlight, hasNote]);
 
   const others = isHighlight ? highlightColours : highlightColours.filter((other) => other !== colour);
   return (
@@ -79,7 +82,9 @@ export function SelectionMenu({ place, actions, ref }: {
         {isHighlight && <button type="button" onClick={onRemove}>{texts.removeHighlight}</button>}
       </div>
       <div className="reflow-menu-row">
+        <button type="button" onClick={onNote}>{hasNote ? texts.editNote : texts.addNote}</button>
         <button type="button" onClick={onCopy}>{texts.copy}</button>
+        {onCorrect && <button type="button" onClick={onCorrect}>{texts.correct}</button>}
       </div>
     </div>
   );

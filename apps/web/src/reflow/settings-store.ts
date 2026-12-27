@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { explain, toStorageError } from '../storage/errors';
+import { explainUnsaved, toStorageError } from '../storage/errors';
 import { bookPreference } from '../storage/library-records';
 import { readPreference, savePreference } from '../storage/preferences';
 import type { OriginalSettings } from '../original/types';
@@ -34,6 +34,9 @@ export function repairChange(value: unknown): SettingsChange {
   const fields = fieldsOf(value);
   return Object.fromEntries(Object.entries(checks).filter(([name, isValid]) => isValid(fields[name])).map(([name]) => [name, fields[name]]));
 }
+
+/** How the original pages are shown before the reader chooses anything. */
+const firstOriginal: OriginalSettings = { layout: 'scroll', zoom: 'auto', turns: 0 };
 
 function repairOriginal(value: unknown): OriginalSettings | undefined {
   const { layout, zoom, turns } = fieldsOf(value);
@@ -105,7 +108,7 @@ export function useReaderSettings(bookId: string | null): SettingsControl | null
 
   const watch = useCallback((saving: Promise<void>) => {
     saving.then(() => setProblem(null), (error: unknown) => {
-      setProblem(`This setting was not saved and lasts until you close the book. ${explain(toStorageError(error).code, '')}`.trim());
+      setProblem(`This setting was not saved and lasts until you close the book. ${explainUnsaved(toStorageError(error).code, '')}`.trim());
     });
   }, []);
 
@@ -143,8 +146,11 @@ export function useReaderSettings(bookId: string | null): SettingsControl | null
   const showOriginal = useCallback((original: OriginalSettings) => {
     const now = current.current;
     if (!now) return;
+    const before = now.book.original ?? firstOriginal;
+    // Another tab can have turned the pages while this one makes them larger.
+    const made = Object.fromEntries(Object.entries(original).filter(([name, value]) => value !== before[name as keyof OriginalSettings]));
     setLoaded({ ...now, book: { ...now.book, original } });
-    if (bookId !== null) watch(updateBook(bookId, (stored) => ({ ...stored, original })));
+    if (bookId !== null) watch(updateBook(bookId, (stored) => ({ ...stored, original: { ...original, ...stored.original, ...made } })));
   }, [bookId, watch]);
 
   if (!loaded) return null;

@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { backToLibrary, openBook } from './library-page';
 import {
-  bookNamed, changeRecords, closeBook, closePanel, openEmptyReader, openPanel, openStorage, original, originalStatus, pageStatus, quiet, records, reload,
-  savedPages, showBook, showOriginal, stage,
+  changeRecords, closePanel, openEmptyLibrary, openPanel, openPdf, original, originalStatus, pageStatus, quiet, records, reload, savedPages, showBook, showOriginal,
+  stage, withoutBackgroundWork,
 } from './reader-page';
 import { formulaPage, formulasPdf, makePdf, prosePage, runningPage } from './reading-pdfs';
 import type { PdfPage } from './reading-pdfs';
@@ -30,9 +31,9 @@ test.describe('a long book while it is prepared', () => {
 
   test('can be read before its last page is, and keeps the place when the rest arrives', async ({ page }) => {
     test.setTimeout(120_000);
-    await openEmptyReader(page);
+    await openEmptyLibrary(page);
     const pageCount = 60;
-    await page.getByLabel('Open a PDF').setInputFiles(longBook(pageCount, (index) => index >= 20 && index < 26));
+    await openPdf(page, longBook(pageCount, (index) => index >= 20 && index < 26));
     await expect(pageStatus(page).or(view(page).getByRole('button', { name: 'Book', disabled: false })).first()).toBeVisible({ timeout: 40_000 });
     await view(page).getByRole('button', { name: 'Book' }).click();
     await expect(pageStatus(page)).toContainText(/Pages? 1\D/);
@@ -64,8 +65,8 @@ test.describe('a long book while it is prepared', () => {
 
   test('says which pages are not ready yet, and goes on by itself at the end of the part', async ({ page }) => {
     test.setTimeout(120_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(longBook(60, (index) => index >= 14 && index < 20));
+    await openEmptyLibrary(page);
+    await openPdf(page, longBook(60, (index) => index >= 14 && index < 20));
     await expect(view(page).getByRole('button', { name: 'Book', disabled: false })).toBeVisible({ timeout: 40_000 });
     await view(page).getByRole('button', { name: 'Book' }).click();
     await expect(pageStatus(page)).toContainText(/Pages? 1\D/);
@@ -105,8 +106,8 @@ test.describe('the pages of a part', () => {
 
   /** Waits for a scan, which takes long enough to stop at it. */
   async function stopAtScan(page: Page, pages: readonly PdfPage[]) {
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(makePdf('long.pdf', pages));
+    await openEmptyLibrary(page);
+    await openPdf(page, makePdf('long.pdf', pages));
     await expect(strip(page)).toContainText('is a scan. Reading its text', { timeout: 30_000 });
     // The text can come by itself before that, and then the button is in the panel about it. When it comes in
     // the milliseconds of the press, the press is lost.
@@ -198,8 +199,8 @@ test.describe('advice for a long book', () => {
 
   test('opens it with the original pages, also when its first pages were shown as text', async ({ page }) => {
     test.setTimeout(90_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(formulasPdf(60));
+    await openEmptyLibrary(page);
+    await openPdf(page, formulasPdf(60));
     await allRead(page, 60);
     await expect(page.getByRole('button', { name: 'Read as a book' })).toBeVisible({ timeout: 30_000 });
     await expect(original(page)).toBeVisible();
@@ -224,8 +225,8 @@ test.describe('advice for a long book', () => {
 
   test('tells somebody who already reads, once, and leaves the page alone', async ({ page }) => {
     test.setTimeout(150_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(lateFormulas());
+    await openEmptyLibrary(page);
+    await openPdf(page, lateFormulas());
     await showBook(page, 40_000);
     await expect(pageStatus(page)).toContainText(partLaidOut);
     await page.keyboard.press('ArrowRight');
@@ -256,8 +257,8 @@ test.describe('advice for a long book', () => {
   for (const how of ['closed', 'reloaded'] as const) {
     test(`leaves somebody alone who ${how} the book while it was prepared`, async ({ page }) => {
       test.setTimeout(150_000);
-      await openEmptyReader(page);
-      await page.getByLabel('Open a PDF').setInputFiles(lateFormulas());
+      await openEmptyLibrary(page);
+      await openPdf(page, lateFormulas());
       await showBook(page, 40_000);
       await expect(pageStatus(page)).toContainText(partLaidOut);
       await page.keyboard.press('ArrowRight');
@@ -266,8 +267,8 @@ test.describe('advice for a long book', () => {
       expect(await readPages(page)).toBeLessThan(80);
       if (how === 'reloaded') await reload(page);
       else {
-        await closeBook(page);
-        await bookNamed(page, 'late.pdf').getByRole('button', { name: 'Open' }).click();
+        await backToLibrary(page);
+        await openBook(page, 'late');
       }
       const why = page.getByRole('note').filter({ hasText: reason });
       await expect(why).toBeVisible({ timeout: 90_000 });
@@ -279,8 +280,8 @@ test.describe('advice for a long book', () => {
 
   test('stays answered when another tab turns a page', async ({ page, context }) => {
     test.setTimeout(90_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(formulasPdf());
+    await openEmptyLibrary(page);
+    await openPdf(page, formulasPdf());
     await page.getByRole('button', { name: 'Read as a book' }).click({ timeout: 30_000 });
     await expect(pageStatus(page)).toContainText(allLaidOut);
     await page.keyboard.press('ArrowRight');
@@ -300,8 +301,8 @@ test.describe('advice for a long book', () => {
 
   test('is taken back when the whole book does not bear it out', async ({ page }) => {
     test.setTimeout(150_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(makePdf('early.pdf', Array.from({ length: 120 }, (_, index) => (
+    await openEmptyLibrary(page);
+    await openPdf(page, makePdf('early.pdf', Array.from({ length: 120 }, (_, index) => (
       index < 14 ? formulaPage(index) : index < 20 ? 'scan' : prosePage(index)
     ))));
     const why = page.getByRole('note').filter({ hasText: reason });
@@ -319,16 +320,16 @@ test.describe('advice for a long book', () => {
 
   test('can be declined, and the keys go on turning pages', async ({ page }) => {
     test.setTimeout(90_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(formulasPdf());
+    await openEmptyLibrary(page);
+    await openPdf(page, formulasPdf());
     await page.getByRole('button', { name: 'Read as a book' }).click({ timeout: 30_000 });
     await expect(pageStatus(page)).toContainText(allLaidOut);
     await page.keyboard.press('ArrowRight');
     await expect(pageStatus(page)).toContainText('Pages 3–4');
-    await closeBook(page);
+    await backToLibrary(page);
     // As if the book had been read before there was any advice.
     await changeRecords(page, 'positions', { adviceSeen: undefined });
-    await bookNamed(page, 'formulas.pdf').getByRole('button', { name: 'Open' }).click();
+    await openBook(page, 'formulas');
     const why = page.getByRole('note').filter({ hasText: reason });
     await why.getByRole('button', { name: 'Keep reading here' }).click({ timeout: 20_000 });
     await expect(why).toHaveCount(0);
@@ -342,8 +343,10 @@ test.describe('advice for a long book', () => {
 
 test('a long book prepared by an older version keeps its place while its pages are read again', async ({ page }) => {
   test.setTimeout(90_000);
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(longBook(60, () => false));
+  // Otherwise the library itself would read the pages again.
+  await withoutBackgroundWork(page);
+  await openEmptyLibrary(page);
+  await openPdf(page, longBook(60, () => false));
   await expect.poll(() => readPages(page), { timeout: 40_000 }).toBe(60);
   await expect(pageStatus(page)).toBeVisible();
   const showIt = strip(page).getByRole('button', { name: 'Show it' });
@@ -354,12 +357,11 @@ test('a long book prepared by an older version keeps its place while its pages a
   await expect(pageStatus(page)).toContainText('Pages 3–4');
   const place = await firstLine(page);
 
-  await closeBook(page);
+  await backToLibrary(page);
   await changeRecords(page, 'pages', { extraction: 1, ocr: 1 });
   await changeRecords(page, 'books', { text: { extraction: 1, ocr: 1, nextPage: 60, savedPages: 60, failedPages: [] } });
   await page.reload();
-  await expect(bookNamed(page, 'long.pdf')).toContainText('Its text is improved when you open it.');
-  await bookNamed(page, 'long.pdf').getByRole('button', { name: 'Open' }).click();
+  await openBook(page, 'long');
   await expect(pageStatus(page)).toContainText('Pages 3–4', { timeout: 30_000 });
   expect(await firstLine(page)).toBe(place);
   await expect.poll(async () => (await savedPages(page)).filter(({ extraction }) => extraction === 2).length, { timeout: 30_000 }).toBe(60);
@@ -373,8 +375,8 @@ test('a long book prepared by an older version keeps its place while its pages a
 
 test('a long book opens again from its built text, which is deleted with it', async ({ page }) => {
   test.setTimeout(90_000);
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(longBook(60, () => false));
+  await openEmptyLibrary(page);
+  await openPdf(page, longBook(60, () => false));
   await expect(pageStatus(page)).toBeVisible({ timeout: 40_000 });
   await expect.poll(async () => (await builtTexts(page)).length, { timeout: 30_000 }).toBe(1);
   const [saved] = await builtTexts(page);
@@ -390,11 +392,13 @@ test('a long book opens again from its built text, which is deleted with it', as
   expect((await builtTexts(page))[0]!.key).toBe(saved!.key);
 
   // Pages of an older extraction are read again, and the text built from them does not count any more.
-  await page.goto(quiet);
+  await page.goto('about:blank');
+  await page.goto('/app#library');
   await changeRecords(page, 'pages', { extraction: 1, ocr: 1 });
   await changeRecords(page, 'books', { text: { extraction: 1, ocr: 1, nextPage: 60, savedPages: 60, failedPages: [] } });
-  await openStorage(page);
-  await bookNamed(page, 'long.pdf').getByRole('button', { name: 'Open' }).click();
+  await page.goto('about:blank');
+  await page.goto('/app#library');
+  await page.getByRole('list', { name: 'All books' }).getByRole('link', { name: 'long', exact: true }).click();
   await expect(pageStatus(page)).toContainText('Pages 3–4', { timeout: 30_000 });
   expect(await firstLine(page)).toBe(place);
   await expect.poll(async () => (await savedPages(page)).filter(({ extraction }) => extraction === 2).length, { timeout: 30_000 }).toBe(60);
@@ -406,10 +410,10 @@ test('a long book opens again from its built text, which is deleted with it', as
   await expect(pageStatus(page)).toContainText('Pages 3–4');
   expect(await firstLine(page)).toBe(place);
 
-  await page.goto(quiet);
-  await openStorage(page);
-  await bookNamed(page, 'long.pdf').getByRole('button', { name: 'Delete' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Delete book' }).click();
+  await page.goto('/app#library');
+  await page.getByRole('link', { name: 'Details of long' }).click();
+  await page.getByRole('button', { name: 'Delete this book' }).click();
+  await page.getByRole('dialog').or(page.getByRole('alertdialog')).getByRole('button', { name: /^Delete/ }).click();
   await expect.poll(async () => (await records(page, 'books')).length).toBe(0);
   expect(await builtTexts(page)).toEqual([]);
 });
@@ -417,19 +421,21 @@ test('a long book opens again from its built text, which is deleted with it', as
 test('a kept copy of the text that is damaged is built again', async ({ page }) => {
   test.setTimeout(90_000);
   type Copy = Asset & { bytes: ArrayBuffer };
-  const size = async () => (await page.evaluate(async () => {
+  const size = () => page.evaluate(async () => {
     const open = indexedDB.open('reader-library');
     await new Promise((resolve) => { open.onsuccess = resolve; });
     const request = open.result.transaction('assets').objectStore('assets').getAll();
     await new Promise((resolve) => { request.onsuccess = resolve; });
     open.result.close();
-    return (request.result as { bytes: ArrayBuffer }[]).map(({ bytes }) => bytes.byteLength);
-  }))[0];
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(longBook(45, () => false));
+    return (request.result as { kind: string; bytes: ArrayBuffer }[]).find(({ kind }) => kind === 'text')?.bytes.byteLength;
+  });
+  await withoutBackgroundWork(page);
+  await openEmptyLibrary(page);
+  await openPdf(page, longBook(45, () => false));
   await expect(pageStatus(page)).toBeVisible({ timeout: 40_000 });
   await expect.poll(size, { timeout: 30_000 }).toBeGreaterThan(1000);
-  const whole = await size();
+  const whole = (await size())!;
+  const address = page.url();
   // Half of it, and something that is whole but no text.
   for (const damage of ['cut', 'empty'] as const) {
     await page.goto(quiet);
@@ -440,14 +446,13 @@ test('a kept copy of the text that is damaged is built again', async ({ page }) 
       const store = transaction.objectStore('assets');
       const request = store.getAll();
       request.onsuccess = () => {
-        const [copy] = request.result as Copy[];
+        const copy = (request.result as Copy[]).find(({ kind }) => kind === 'text');
         store.put({ ...copy, bytes: damage === 'cut' ? copy!.bytes.slice(0, 1000) : new TextEncoder().encode('{}').buffer });
       };
       await new Promise((resolve) => { transaction.oncomplete = resolve; });
       open.result.close();
     }, damage);
-    await page.goto('/app#reader');
-    await bookNamed(page, 'long.pdf').getByRole('button', { name: 'Open' }).click();
+    await page.goto(address);
     await showBook(page);
     await expect(shownPages(page).first()).toContainText('Page 1 part 1');
     await expect.poll(size, { timeout: 30_000 }).toBe(whole);
@@ -479,8 +484,8 @@ test.describe('another tab has read the pages again', () => {
 
   test('“Read it again” offers the text with the page that the other tab has read', async ({ page, context }) => {
     test.setTimeout(90_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(makePdf('three.pdf', [prosePage(0), prosePage(1), prosePage(2)]));
+    await openEmptyLibrary(page);
+    await openPdf(page, makePdf('three.pdf', [prosePage(0), prosePage(1), prosePage(2)]));
     await expect(pageStatus(page)).toBeVisible({ timeout: 30_000 });
     await changeStored(page, { failedPage: 1 });
     await page.reload();
@@ -500,8 +505,8 @@ test.describe('another tab has read the pages again', () => {
 
   test('“Continue” offers the text that the other tab has finished', async ({ page, context }) => {
     test.setTimeout(120_000);
-    await openEmptyReader(page);
-    await page.getByLabel('Open a PDF').setInputFiles(makePdf('older.pdf', Array.from({ length: 90 }, (_, index) => prosePage(index))));
+    await openEmptyLibrary(page);
+    await openPdf(page, makePdf('older.pdf', Array.from({ length: 90 }, (_, index) => prosePage(index))));
     await expect.poll(async () => (await savedPages(page)).length, { timeout: 60_000 }).toBe(90);
     await expect(pageStatus(page)).toBeVisible();
     await changeStored(page, { extraction: 0 });

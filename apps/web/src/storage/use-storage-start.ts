@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useSyncExternalStore } from 'react';
 import { StorageError, toStorageError } from './errors';
 import type { StorageErrorCode } from './errors';
 import { libraryDatabase } from './library-db';
@@ -25,23 +25,40 @@ async function start(): Promise<StorageStart> {
   return { state: 'ready', recovery: await recoverStorage().catch(() => nothing) };
 }
 
-/** Opens the library once and finishes what a closed tab or a crash left behind. */
-export function useStorageStart(): StorageStart {
-  const [current, setCurrent] = useState<StorageStart>({ state: 'starting' });
-  useEffect(() => {
-    let isActive = true;
-    let timer = 0;
-    const run = () => void start().then((next) => {
-      if (!isActive) return;
-      setCurrent(next);
-      // Works by itself as soon as the tab in the way is closed.
-      if (next.state === 'failed' && next.code === 'blocked') timer = window.setTimeout(run, retryMs);
-    });
-    run();
-    return () => {
-      isActive = false;
-      window.clearTimeout(timer);
-    };
-  }, []);
-  return current;
+let current: StorageStart = { state: 'starting' };
+let hasBegun = false;
+const listeners = new Set<() => void>();
+
+function begin() {
+  void start().then((next) => {
+    current = next;
+    for (const listener of listeners) listener();
+    // Works by itself as soon as the tab in the way is closed.
+    if (next.state === 'failed' && next.code === 'blocked') window.setTimeout(begin, retryMs);
+  });
 }
+
+function subscribe(listener: () => void) {
+  if (!hasBegun) {
+    hasBegun = true;
+    begin();
+  }
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+}
+
+/** Resolves when the library can be used. Never, when this browser cannot store anything. */
+export function whenStorageIsReady(): Promise<void> {
+  return new Promise((resolve) => {
+    const look = () => {
+      if (current.state !== 'ready') return;
+      stop();
+      resolve();
+    };
+    const stop = subscribe(look);
+    look();
+  });
+}
+
+/** Opens the library once for the whole app and finishes what a closed tab or a crash left behind. */
+export const useStorageStart = (): StorageStart => useSyncExternalStore(subscribe, () => current);

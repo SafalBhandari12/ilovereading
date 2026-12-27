@@ -2,8 +2,8 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { Annotation } from '../apps/web/src/storage/reading';
 import {
-  changeText, choose, closeBook, closePanel, marks, message, openPanel, openSample, original, originalStatus, pageStatus, records, selectWithMouse,
-  settled, showOriginal, shownPages, stage,
+  changeText, choose, closePanel, fixture, marks, message, openLibrary, openPanel, openPdf, openSample, original, originalStatus, pageStatus, records, selectWithMouse,
+  settled, showBook, showOriginal, shownPages, stage,
 } from './reader-page';
 import { makePdf, prosePage } from './reading-pdfs';
 
@@ -18,15 +18,15 @@ const width = (page: Page) => page.evaluate(() => document.documentElement.scrol
 test.describe('on a wide window', () => {
   test.use({ viewport: { width: 1440, height: 900 } });
 
-  test('the book has the whole window, and the way back leads to the books', async ({ page }) => {
+  test('the book has the whole window, and the way back leads to the library', async ({ page }) => {
     await openSample(page);
-    await expect(page.getByRole('navigation', { name: 'Views' })).toBeHidden();
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeHidden();
     const box = (await reader(page).boundingBox())!;
     expect(box).toEqual({ x: 0, y: 0, width: 1440, height: 900 });
     expect(await page.title()).not.toContain('novel');
-    await closeBook(page);
-    await expect(page.getByRole('heading', { name: 'Books on this device' })).toBeFocused();
-    await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible();
+    await page.getByRole('button', { name: 'Back to library' }).click();
+    await expect(page).toHaveURL(/#library$/);
+    await expect(page.getByRole('navigation', { name: 'Main' })).toBeVisible();
     await expect(reader(page)).toHaveCount(0);
     // The way back in the browser opens the book again.
     await page.goBack();
@@ -66,7 +66,7 @@ test.describe('on a wide window', () => {
 
   test('one panel stands beside the book, and Escape gives the focus back', async ({ page }) => {
     await openSample(page);
-    for (const name of ['Contents', 'Highlights', 'Appearance', 'About this text'] as const) {
+    for (const name of ['Contents', 'Notes', 'Appearance', 'About this text'] as const) {
       const panel = await openPanel(page, name);
       await expect(page.locator('.reader-panel')).toHaveCount(1);
       const [side, book] = [(await panel.boundingBox())!, (await stage(page).boundingBox())!];
@@ -110,8 +110,8 @@ test.describe('on a wide window', () => {
       await expect(pageStatus(page)).toContainText(`Pages ${pages}`);
     }
     await expect(marks(page)).toHaveCount(0);
-    const panel = await openPanel(page, 'Highlights');
-    await panel.getByRole('button', { name: 'Go to' }).click();
+    const panel = await openPanel(page, 'Notes');
+    await panel.getByRole('button', { name: /^Go to this place/ }).click();
     await expect.poll(() => page.evaluate(() => {
       const [range] = CSS.highlights.get('reader-found') ?? [];
       return range?.toString();
@@ -166,11 +166,11 @@ test.describe('on a wide window', () => {
     await expect(reader(page)).toHaveAttribute('data-controls', 'always');
   });
 
-  test('a selection becomes a highlight in a colour, which is changed and removed at its place', async ({ page }) => {
+  test('a selection becomes a highlight in a colour, gets a note, and is changed at its place', async ({ page }) => {
     await openSample(page);
     await selectWithMouse(page, 'dark one', 'corner of');
     const menu = page.getByRole('toolbar', { name: 'Selected text' });
-    await expect(menu.getByRole('button')).toHaveText(['Highlight', '', '', '', 'Copy']);
+    await expect(menu.getByRole('button')).toHaveText(['Highlight', '', '', '', 'Add note', 'Copy', 'Correct text']);
     await menu.getByRole('button', { name: 'Green' }).click();
     await expect(marks(page)).toHaveAttribute('data-color', 'green');
 
@@ -180,14 +180,172 @@ test.describe('on a wide window', () => {
     await own.getByRole('button', { name: 'Blue' }).click();
     await expect(marks(page)).toHaveAttribute('data-color', 'blue');
 
-    expect(await records<Annotation>(page, 'annotations')).toMatchObject([{ color: 'blue' }]);
+    await marks(page).click();
+    await own.getByRole('button', { name: 'Add note' }).click();
+    const form = page.getByRole('region', { name: 'Add note' });
+    await expect(form.getByRole('textbox')).toBeFocused();
+    await page.keyboard.type('Remember this street.');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    await settled(page);
+    expect(await records<Annotation>(page, 'annotations')).toMatchObject([{ color: 'blue', note: 'Remember this street.' }]);
 
     await page.reload();
     await expect(marks(page)).toHaveAttribute('data-color', 'blue');
     await marks(page).click();
+    await own.getByRole('button', { name: 'Edit note' }).press('Enter');
+    await expect(page.getByRole('region', { name: 'Edit note' }).getByRole('textbox')).toHaveValue('Remember this street.');
+    await page.keyboard.press('Escape');
+    await settled(page);
+    await marks(page).click();
     await own.getByRole('button', { name: 'Remove highlight' }).click();
     await expect(marks(page)).toHaveCount(0);
     expect(await records(page, 'annotations')).toEqual([]);
+  });
+
+  test('a passage can be corrected', async ({ page }) => {
+    await openSample(page);
+    await selectWithMouse(page, 'counted', 'counted');
+    await page.getByRole('button', { name: 'Correct text' }).click();
+    const form = page.getByRole('region', { name: 'Correct text' });
+    // One title, that of the panel.
+    await expect(form.getByRole('heading')).toHaveText(['Correct text', 'Preview']);
+    const wording = form.getByRole('textbox');
+    await wording.fill((await wording.inputValue()).replace('counted lamps', 'numbered lanterns'));
+    await form.getByRole('button', { name: 'Save correction' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(shownPages(page).filter({ hasText: 'numbered lanterns' })).toHaveCount(1);
+    await page.reload();
+    await expect(shownPages(page).filter({ hasText: 'numbered lanterns' })).toHaveCount(1);
+  });
+
+  test('a bookmark marks its page with a ribbon and is found again in the notes', async ({ page }) => {
+    await openSample(page);
+    await page.getByRole('button', { name: 'Next' }).click();
+    await expect(pageStatus(page)).toContainText('Pages 3–4');
+    await expect(turning(page)).toHaveCount(0);
+    await page.getByRole('button', { name: 'Bookmark this place' }).click();
+    await expect(message(page)).toHaveText('Bookmark added.');
+    await expect(shownPages(page).locator('.reflow-ribbon')).toBeVisible();
+    await page.getByRole('button', { name: 'Previous' }).click();
+    await expect(page.getByRole('button', { name: 'Bookmark this place' })).toBeVisible();
+
+    await page.reload();
+    const panel = await openPanel(page, 'Notes');
+    // The record ends after a number of letters, what is shown at a whole word.
+    const { exact, suffix } = (await records<Annotation>(page, 'annotations'))[0]!.locator.quote;
+    const shown = (await panel.locator('blockquote').textContent())!;
+    expect(shown).toMatch(/\p{L}…$/u);
+    expect(exact.startsWith(shown.slice(0, -1))).toBe(true);
+    expect((exact + suffix).charAt(shown.length - 1)).not.toMatch(/\p{L}/u);
+    await panel.getByRole('button', { name: /^Go to this place: Bookmark/ }).click();
+    await closePanel(panel);
+    await expect(pageStatus(page)).toContainText('Pages 3–4');
+    await page.getByRole('button', { name: 'Remove bookmark' }).click();
+    await expect(shownPages(page).locator('.reflow-ribbon')).toHaveCount(0);
+    expect(await records(page, 'annotations')).toEqual([]);
+  });
+
+  test('a bookmark that was set on an original page is seen in the book as well', async ({ page }) => {
+    await openSample(page);
+    await showOriginal(page);
+    await page.getByRole('button', { name: 'Bookmark this place' }).click();
+    await expect(message(page)).toHaveText('Bookmark added.');
+    await page.getByRole('group', { name: 'View' }).getByRole('button', { name: 'Book', exact: true }).click();
+    await expect(shownPages(page).locator('.reflow-ribbon')).toBeVisible();
+    await page.getByRole('button', { name: 'Remove bookmark' }).click();
+    await expect(shownPages(page).locator('.reflow-ribbon')).toHaveCount(0);
+    expect(await records(page, 'annotations')).toEqual([]);
+  });
+
+  test('a highlight that is removed with its note comes back whole, by mouse and by keyboard', async ({ page }) => {
+    await openSample(page);
+    await selectWithMouse(page, 'dark one', 'corner of');
+    await page.getByRole('toolbar', { name: 'Selected text' }).getByRole('button', { name: 'Add note' }).click();
+    const form = page.getByRole('region', { name: 'Add note' });
+    await form.getByRole('textbox').fill('Remember this street.');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    const before = await records<Annotation>(page, 'annotations');
+    expect(before).toHaveLength(1);
+    const remove = page.getByRole('toolbar', { name: 'Highlight' }).getByRole('button', { name: 'Remove highlight' });
+    const undo = page.getByRole('button', { name: 'Undo' });
+
+    await settled(page);
+    await marks(page).click();
+    await remove.click();
+    await expect(message(page)).toHaveText('Highlight and its note removed.');
+    await expect(marks(page)).toHaveCount(0);
+    expect(await records(page, 'annotations')).toEqual([]);
+    await undo.click();
+    await expect(marks(page)).toHaveCount(1);
+    expect(await records(page, 'annotations')).toEqual(before);
+    await expect(undo).toHaveCount(0);
+
+    await marks(page).click();
+    await remove.press('Enter');
+    await expect(undo).toBeFocused();
+    await undo.press('Enter');
+    await expect(marks(page)).toHaveCount(1);
+    await expect(stage(page)).toBeFocused();
+    expect(await records(page, 'annotations')).toEqual(before);
+  });
+
+  test('the bookmark button gives notes back, and every bookmark that it took away', async ({ page }) => {
+    await openSample(page);
+    await page.getByRole('button', { name: 'Bookmark this place' }).click();
+    const button = page.getByRole('button', { name: 'Remove bookmark' });
+    await button.click();
+    // The same button sets it again.
+    await expect(message(page)).toHaveText('Bookmark removed.');
+    await expect(page.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Bookmark this place' }).click();
+    const panel = await openPanel(page, 'Notes');
+    await panel.getByRole('button', { name: /^Add note/ }).click();
+    await panel.getByRole('textbox', { name: 'Your note', exact: true }).fill('Start here again.');
+    await panel.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(panel.getByText('Start here again.')).toBeVisible();
+    await closePanel(panel);
+    const [noted] = await records<Annotation>(page, 'annotations');
+    await button.click();
+    await expect(message(page)).toHaveText('Bookmark and its note removed.');
+    expect(await records(page, 'annotations')).toEqual([]);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(button).toBeVisible();
+    expect(await records(page, 'annotations')).toEqual([noted]);
+
+    await page.evaluate(async (copy) => {
+      const open = indexedDB.open('reader-library');
+      await new Promise((resolve) => { open.onsuccess = resolve; });
+      const transaction = open.result.transaction('annotations', 'readwrite');
+      transaction.objectStore('annotations').put(copy);
+      await new Promise((resolve) => { transaction.oncomplete = resolve; });
+      open.result.close();
+    }, { ...noted!, id: 'second' });
+    await page.reload();
+    await button.click();
+    await expect(message(page)).toHaveText('2 bookmarks and their notes removed.');
+    expect(await records(page, 'annotations')).toEqual([]);
+    await page.getByRole('button', { name: 'Undo' }).click();
+    await expect(button).toBeVisible();
+    await expect.poll(async () => (await records(page, 'annotations')).length).toBe(2);
+  });
+
+  test('a note on words that are highlighted already belongs to that highlight', async ({ page }) => {
+    await openSample(page);
+    await selectWithMouse(page, 'dark one', 'corner of');
+    const menu = page.getByRole('toolbar', { name: 'Selected text' });
+    await menu.getByRole('button', { name: 'Green' }).click();
+    await expect(marks(page)).toHaveAttribute('data-color', 'green');
+    await selectWithMouse(page, 'dark one', 'corner of');
+    await menu.getByRole('button', { name: 'Add note' }).click();
+    const form = page.getByRole('region', { name: 'Add note' });
+    await expect(form.getByRole('radio', { name: 'Green' })).toBeChecked();
+    await form.getByRole('textbox').fill('Remember this street.');
+    await form.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(form).toHaveCount(0);
+    expect(await records<Annotation>(page, 'annotations')).toMatchObject([{ color: 'green', note: 'Remember this street.' }]);
   });
 });
 
@@ -285,20 +443,23 @@ test('the bar and the panels work in the original view as well', async ({ page }
   await expect(marks(page).first()).toBeVisible();
   await showOriginal(page);
   await expect(tools(page).getByRole('button', { name: 'Appearance' })).toHaveCount(0);
-  const panel = await openPanel(page, 'Highlights');
-  await expect(panel.getByRole('listitem')).toHaveCount(1);
-  await panel.getByRole('button', { name: 'Go to' }).click();
+  await page.getByRole('button', { name: 'Bookmark this place' }).click();
+  await expect(message(page)).toHaveText('Bookmark added.');
+  const panel = await openPanel(page, 'Notes');
+  await expect(panel.getByRole('listitem')).toHaveCount(2);
+  await expect(original(page)).toBeVisible();
+  await panel.getByRole('listitem').filter({ hasText: 'dark one' }).getByRole('button', { name: /^Go to/ }).click();
   await expect(originalStatus(page)).toHaveText(/^Original page 2 of/);
   await expect(original(page).locator('.original-highlight').first()).toBeInViewport();
   await page.keyboard.press('Escape');
-  await expect(tools(page).getByRole('button', { name: 'Highlights (1)' })).toBeFocused();
+  await expect(tools(page).getByRole('button', { name: 'Notes (2)' })).toBeFocused();
 });
 
 test('a book that is better in the original opens there, says why, and can be read as a book all the same', async ({ page }) => {
   // Without the model for recognition its scans cannot be read.
   await page.route('**/*traineddata*', (route) => route.abort());
-  await page.goto('/app#reader');
-  await page.getByLabel('Open a PDF').setInputFiles(makePdf('scans.pdf', ['scan', 'scan', 'scan', prosePage(3)]));
+  await openLibrary(page);
+  await openPdf(page, makePdf('scans.pdf', ['scan', 'scan', 'scan', prosePage(3)]));
   const read = page.getByRole('button', { name: 'Read as a book anyway' });
   await expect(read).toBeVisible({ timeout: 40_000 });
   await expect(original(page)).toBeVisible();
@@ -308,6 +469,8 @@ test('a book that is better in the original opens there, says why, and can be re
   await page.screenshot({ path: test.info().outputPath('advice.png') });
   await read.click();
   await expect(pageStatus(page)).toBeVisible();
+  // It is stored at once, but a reload in the same moment would be faster than the write.
+  await expect.poll(async () => (await records<{ mode: string }>(page, 'positions')).map(({ mode }) => mode)).toEqual(['text']);
   // Somebody who chose the book is not sent back.
   await page.reload();
   await expect(pageStatus(page)).toBeVisible();
@@ -315,10 +478,10 @@ test('a book that is better in the original opens there, says why, and can be re
 
 test('a text that was stopped can be continued from the book', async ({ page }) => {
   test.setTimeout(120_000);
-  await page.goto('/app#reader');
+  await openLibrary(page);
   // The scans take long enough to read the first pages and stop.
   const pages = Array.from({ length: 40 }, (_, index) => (index >= 20 && index < 26 ? 'scan' as const : prosePage(index)));
-  await page.getByLabel('Open a PDF').setInputFiles(makePdf('long.pdf', pages));
+  await openPdf(page, makePdf('long.pdf', pages));
   const view = page.getByRole('group', { name: 'View' });
   await expect(pageStatus(page).or(view.getByRole('button', { name: 'Book', disabled: false })).first()).toBeVisible({ timeout: 40_000 });
   await view.getByRole('button', { name: 'Book' }).click();
@@ -330,4 +493,71 @@ test('a text that was stopped can be continued from the book', async ({ page }) 
   await strip.getByRole('button', { name: 'Continue' }).click();
   await expect(strip.getByRole('button', { name: 'Continue' })).toHaveCount(0);
   await expect.poll(async () => (await records<unknown>(page, 'pages')).length, { timeout: 90_000 }).toBe(40);
+});
+
+test('the notes of a book that is not stored say that they end with the tab', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(IDBFactory.prototype, 'open', { value: () => { throw new DOMException('Blocked', 'SecurityError'); } });
+  });
+  await page.goto('/app#library');
+  await page.getByLabel('Read a PDF once').setInputFiles(fixture('single-column.pdf'));
+  await showBook(page);
+  const panel = await openPanel(page, 'Notes');
+  const lost = 'This book is not stored. What you mark here is lost when you close or reload this tab.';
+  await expect(panel.getByText(lost)).toHaveText(lost);
+  await closePanel(panel);
+  await page.getByRole('button', { name: 'Bookmark this place' }).click();
+  await openPanel(page, 'Notes');
+  await expect(panel.getByText(lost)).toHaveText(lost);
+});
+
+test('what is typed in a book that is not stored is there again after its panel was closed', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(IDBFactory.prototype, 'open', { value: () => { throw new DOMException('Blocked', 'SecurityError'); } });
+  });
+  await page.goto('/app#library');
+  await page.getByLabel('Read a PDF once').setInputFiles(fixture('novel.pdf'));
+  await showBook(page);
+  const form = page.getByRole('region', { name: 'Add note' });
+  const begin = async () => {
+    await settled(page);
+    await selectWithMouse(page, 'dark one', 'corner of');
+    await page.getByRole('toolbar', { name: 'Selected text' }).getByRole('button', { name: 'Add note' }).click();
+  };
+  await begin();
+  await form.getByRole('textbox').fill('An hour of thoughts');
+  await expect(form.getByText('is kept while this book is open')).toBeVisible();
+  await closePanel(form);
+  await expect(message(page)).toContainText('Your note is not saved yet.');
+  await begin();
+  await expect(form.getByRole('textbox')).toHaveValue('An hour of thoughts');
+  await form.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(form).toHaveCount(0);
+
+  // The list of notes has the same form.
+  const panel = await openPanel(page, 'Notes');
+  await panel.getByRole('button', { name: /^Edit/ }).click();
+  const text = panel.getByRole('textbox', { name: 'Your note', exact: true });
+  await text.fill('An hour of thoughts, and one more');
+  await closePanel(panel);
+  await openPanel(page, 'Notes');
+  await panel.getByRole('button', { name: /^Edit/ }).click();
+  await expect(text).toHaveValue('An hour of thoughts, and one more');
+});
+
+test('reading is recorded only while the book is shown', async ({ page }) => {
+  await page.clock.install();
+  await openLibrary(page);
+  await openPdf(page, fixture('single-column.pdf'));
+  await page.clock.runFor(5000);
+  await showBook(page);
+  for (let step = 0; step < 6; step += 1) {
+    await stage(page).press('Shift');
+    await page.clock.runFor(10_000);
+  }
+  await page.getByRole('button', { name: 'Back to library' }).click();
+  await page.clock.runFor(2000);
+  await page.evaluate(() => { location.hash = '#stats'; });
+  await page.clock.runFor(2000);
+  await expect(page.getByRole('main')).toContainText(/1 min/);
 });

@@ -1,34 +1,5 @@
-.storage,
-.storage-notice {
-  overflow-wrap: anywhere;
-}
-
-.storage h3 {
-  margin: 0;
-}
-
 .storage-muted {
   color: var(--text-muted);
-}
-
-.storage-error {
-  color: var(--danger);
-}
-
-.storage-list {
-  margin: 1.5rem 0;
-  padding: 0;
-  list-style: none;
-  border-block-start: 1px solid var(--line);
-}
-
-.storage-list li {
-  padding-block: 1rem;
-  border-block-end: 1px solid var(--line);
-}
-
-.storage-list p {
-  margin-block: .25rem .5rem;
 }
 
 .storage-progress {
@@ -51,22 +22,49 @@
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--surface-raised);
+  overflow-wrap: anywhere;
 }
 
 .storage-notice p {
   margin-block: 0 .75rem;
 }
 
-.storage-dialog {
+.storage-meter {
+  display: block;
+  appearance: none;
+  overflow: hidden;
   box-sizing: border-box;
-  max-inline-size: min(28rem, calc(100vw - 2rem));
-  padding: 1.25rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  color: var(--text);
+  inline-size: min(100%, 24rem);
+  block-size: .5rem;
+  margin-block: .5rem;
+  border: 0;
+  border-radius: var(--radius-full);
+  background: var(--line);
 }
 
-.storage-dialog::backdrop {
-  background: rgb(0 0 0 / .45);
+.storage-meter::-webkit-meter-inner-element {
+  display: block;
+}
+
+.storage-meter::-webkit-meter-bar {
+  block-size: 100%;
+  border: 0;
+  background: none;
+}
+
+.storage-meter::-webkit-meter-optimum-value {
+  min-inline-size: .25rem;
+  background: var(--accent);
+}
+
+.storage-meter::-webkit-meter-suboptimum-value {
+  background: var(--warning);
+}
+
+.storage-meter::-webkit-meter-even-less-good-value {
+  background: var(--danger);
+}
+
+.storage-meter::-moz-meter-bar {
+  background: var(--accent);
 }

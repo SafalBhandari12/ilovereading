@@ -1,0 +1,244 @@
+.settings {
+  display: grid;
+  grid-template-columns: 13rem minmax(0, 46rem);
+  gap: 0 var(--space-7);
+}
+
+.settings-title {
+  grid-column: 1 / -1;
+  margin-block-end: var(--space-5);
+}
+
+.settings-nav ul {
+  position: sticky;
+  inset-block-start: var(--space-5);
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.settings-nav a {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-block-size: 2.25rem;
+  padding: .3rem var(--space-3);
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: .9375rem;
+  line-height: 1.3;
+  text-decoration: none;
+}
+
+.settings-nav a:hover {
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.settings-content {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.settings-content > section {
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-5);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  scroll-margin-block-start: var(--space-5);
+}
+
+.settings-content > section > h2 {
+  font-size: 1.1875rem;
+}
+
+.settings-content > section > :last-child {
+  margin-block-end: 0;
+}
+
+.settings-content > section > h3 {
+  margin-block: var(--space-5) var(--space-2);
+  font-size: 1rem;
+}
+
+.settings-content p:empty {
+  margin: 0;
+}
+
+.settings-muted {
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.settings-themes {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.settings-themes legend {
+  padding: 0;
+  margin-block-end: var(--space-2);
+}
+
+.settings-themes > div {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 9rem));
+  gap: var(--space-3);
+}
+
+.settings-themes label {
+  position: relative;
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--text-label);
+  text-align: center;
+  cursor: pointer;
+}
+
+.settings-themes label:hover {
+  border-color: var(--line-strong);
+}
+
+.settings-themes label:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.settings-themes label:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.settings-themes input {
+  position: absolute;
+  opacity: 0;
+}
+
+/* A small window in the colours of the theme. */
+.settings-theme {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 6px;
+  box-sizing: border-box;
+  block-size: 4rem;
+  padding: 8px;
+  border-radius: var(--radius-small);
+  background: #f6f7f6;
+}
+
+.settings-theme > span {
+  border-radius: 3px;
+  background: #d3d9d6;
+}
+
+.settings-theme > span:first-child {
+  background: #1d5f5a;
+}
+
+.settings-theme[data-look='dark'] {
+  background: #131516;
+}
+
+.settings-theme[data-look='dark'] > span {
+  background: #32373a;
+}
+
+.settings-theme[data-look='dark'] > span:first-child {
+  background: #7cc7bf;
+}
+
+.settings-theme[data-look='system'] {
+  background: linear-gradient(115deg, #f6f7f6 50%, #131516 50.5%);
+}
+
+.settings-theme[data-look='system'] > span:last-child {
+  background: linear-gradient(115deg, #d3d9d6 28%, #32373a 29%);
+}
+
+.settings-bar {
+  display: flex;
+  gap: 2px;
+  overflow: hidden;
+  block-size: .75rem;
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+}
+
+.settings-bar [data-part='books'] {
+  background: var(--accent);
+}
+
+.settings-bar [data-part='rest'] {
+  background: var(--line-strong);
+}
+
+.settings-parts dt {
+  flex: 1 1 12rem;
+}
+
+.settings-parts dt::before {
+  content: '';
+  display: inline-block;
+  inline-size: .625rem;
+  block-size: .625rem;
+  margin-inline-end: var(--space-2);
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.settings-parts dt[data-part='rest']::before {
+  background: var(--line-strong);
+}
+
+.settings-parts small {
+  display: block;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.settings-content ul:not([class]) {
+  padding-inline-start: 1.25rem;
+}
+
+.settings-content > section > ul > li {
+  padding-block: .15rem;
+}
+
+@media (max-width: 68rem) {
+  .settings {
+    grid-template-columns: minmax(0, 46rem);
+  }
+
+  .settings-nav {
+    margin-block-end: var(--space-5);
+  }
+
+  .settings-nav ul {
+    position: static;
+    grid-template-columns: repeat(auto-fill, minmax(10rem, 1fr));
+    gap: var(--space-2);
+  }
+
+  .settings-nav a {
+    block-size: 100%;
+    min-block-size: 2.75rem;
+    border: 1px solid var(--line);
+    background: var(--surface-raised);
+    color: var(--text);
+  }
+}
+
+@media (max-width: 40rem) {
+  .settings-content > section {
+    padding: var(--space-4);
+  }
+}
