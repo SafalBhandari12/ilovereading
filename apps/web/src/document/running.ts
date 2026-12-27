@@ -3,11 +3,18 @@ import { heightOf, median, middleOf, widthOf } from './geometry.ts';
 import type { Box, Frame } from './geometry.ts';
 import { segmentText, toRows } from './layout.ts';
 import type { Piece, Row, Segment } from './layout.ts';
+import { isTitleOfPicture } from './figures.ts';
 import { endsSentence } from './text.ts';
 
 export type ExcludedReason = PageCoverage['excluded'][number]['reason'];
 type PageSegments = { pageIndex: number; frame: Frame; segments: Segment[] };
 type Zone = 'top' | 'bottom';
+type HeaderLine = {
+  segments: readonly Segment[];
+  clearance: number;
+  /** Its sentence goes on in the next line towards the middle of the page. */
+  goesOn: boolean;
+};
 type Candidate = {
   page: number;
   segment: Segment;
@@ -16,7 +23,7 @@ type Candidate = {
   clearance: number;
   /** Its place among the outermost lines, which can be further lines of one header. */
   line: number;
-  lines: readonly { segments: readonly Segment[]; clearance: number }[];
+  lines: readonly HeaderLine[];
   /** The same distance as usual between this page's lines. */
   usualClearance: number;
   y: number;
@@ -48,7 +55,8 @@ function numberValue(token: string) {
  * page index. A page number therefore belongs to a group only while it rises with the pages.
  */
 function runningKeys(text: string, pageIndex: number) {
-  const words = text.toLowerCase().replace(/[-–—|·•[\]()]/g, ' ').trim().split(/\s+/).filter(Boolean);
+  // Some running titles end in "/12".
+  const words = text.toLowerCase().replace(/(\p{L})\/(?=\d{1,5}$)/u, '$1 ').replace(/[-–—|·•[\]()]/g, ' ').trim().split(/\s+/).filter(Boolean);
   // The last word of "Page 3 of 12" is a number too, but the one that counts is in the middle.
   const of = /^(?:\p{L}{1,6}\.? )?(\d+) ?(?:of|\/|von|de|sur|di|van|av|z) ?\d+$/u.exec(words.join(' '));
   if (of) return { keys: [`of|n${Number(of[1]) - pageIndex}`], onlyNumber: true, offset: Number(of[1]) - pageIndex };
@@ -64,8 +72,10 @@ function runningKeys(text: string, pageIndex: number) {
     const around = rest.length >= 2 && rest.join('').length >= 8 ? [`${rest.join(' ')}|?`] : [];
     if (number === 'unread') return { keys: onlyNumber ? ['unread'] : around, onlyNumber };
     const offset = number.value - pageIndex;
+    // Where only the right-hand pages of a book were put into the file, every other number is missing.
+    const everyOther = onlyNumber ? [`${rest.join(' ')}|2${number.style}${number.value - pageIndex * 2}`] : [];
     const counted = `${rest.join(' ')}|${number.style}${offset}`;
-    return { keys: onlyNumber ? [counted] : [counted, words.join(' '), ...around], onlyNumber, offset };
+    return { keys: onlyNumber ? [counted, ...everyOther] : [counted, words.join(' '), ...around], onlyNumber, offset };
   }
   return { keys: words.length > 0 ? [words.join(' ')] : [], onlyNumber: false };
 }
@@ -86,7 +96,9 @@ function findCandidates(page: PageSegments, position: number): Candidate[] {
     if (zone === 'bottom') inZone.reverse();
     const outer = inZone.slice(0, 3).map((row) => {
       const inner = lines[lines.findIndex(({ segments: own }) => own.includes(row.segments[0]!)) + (zone === 'top' ? 1 : -1)];
-      return { segments: row.segments, clearance: inner ? Math.abs(middleOf(inner.box) - middleOf(row.box)) / Math.min(row.size, inner.size) : Infinity };
+      const clearance = inner ? Math.abs(middleOf(inner.box) - middleOf(row.box)) / Math.min(row.size, inner.size) : Infinity;
+      const goesOn = zone === 'top' && inner !== undefined && clearance < 1.6 && Math.abs(inner.size - row.size) < row.size * 0.05 && !endsSentence(row.text) && /^\p{Ll}/u.test(inner.text);
+      return { segments: row.segments, clearance, goesOn };
     });
     for (const [line, { segments: own, clearance }] of outer.entries()) {
       for (const segment of own) {
@@ -145,7 +157,10 @@ export function findRunningContent(pages: readonly PageSegments[], bodySize: num
   const candidates = pages.flatMap(findCandidates);
   const doubtful = new Set(candidates.filter((candidate) => mayBeText(candidate, bodySize)));
   const groups = new Map<string, Candidate[]>();
+  // A table that goes on over several pages repeats its title on each of them, with the notes below it.
+  const titled = candidates.filter(({ line, lines }) => lines.slice(0, line + 1).some(({ segments }) => isTitleOfPicture(segments.map(segmentText).join(' '))));
   for (const candidate of candidates) {
+    if (titled.includes(candidate)) continue;
     for (const own of candidate.keys) {
       const key = `${candidate.zone}|${own}`;
       groups.set(key, [...groups.get(key) ?? [], candidate]);
@@ -159,6 +174,8 @@ export function findRunningContent(pages: readonly PageSegments[], bodySize: num
   // How large recognized words are is an estimate, so fewer pages have to do.
   const isFrequent = (group: readonly Candidate[]) => new Set(group.map(({ page }) => page)).size >= (isRecognized(group[0]!.segment) ? 3 : 5);
   const repeated = new Set([...groups].flatMap(([key, group]) => isFrequent(group) && !/\|.*\|/.test(key) ? group.map(({ segment }) => segment) : []));
+  // Numbers that rise with the pages. A poem or a lesson has its number to itself, and no title beside it.
+  const rising = new Set([...groups].flatMap(([key, group]) => group[0]!.onlyNumber && key !== `${group[0]!.zone}|unread` && isFrequent(group) ? group.map(({ segment }) => segment) : []));
   const numbered = new Set(candidates.flatMap(({ segment, offset }) => offset === undefined ? [] : [segment]));
   for (const [key, all] of groups) {
     const frequent = isFrequent(all);
@@ -175,28 +192,36 @@ export function findRunningContent(pages: readonly PageSegments[], bodySize: num
     const isHeader = (line: Candidate['lines'][number] | undefined) => line?.segments.every((segment) => repeated.has(segment) || numbered.has(segment)) === true;
     // A line that returns in the same place this often needs no white space to be known as a header.
     const needsSpaceBelow = count < 10;
-    const isolated = steady.filter(({ line, lines }) => {
+    const lastOf = ({ line, lines }: Candidate) => {
       let last = line;
       while (lines[last]!.clearance < 1.6 && isHeader(lines[last + 1])) last += 1;
-      return (!needsSpaceBelow || lines[last]!.clearance >= 1.6) && lines.slice(0, line).every(isHeader);
-    });
+      return lines[last]!;
+    };
+    const isolated = steady.filter((candidate) => (!needsSpaceBelow || lastOf(candidate).clearance >= 1.6) && candidate.lines.slice(0, candidate.line).every(isHeader));
+    // Below a title of the book, a page starts inside a sentence by chance. Below a note that every page repeats, it always does.
+    if (steady.filter((candidate) => lastOf(candidate).goesOn).length >= Math.max(3, steady.length * 0.8)) continue;
     if (count < enough || isolated.length < steady.length * 0.8) continue;
-    const isCounted = /\|(?:[nr]-?\d+|\?)$/.test(key);
+    const isCounted = /\|(?:2?[nr]-?\d+|\?)$/.test(key);
     const apart = steady.filter((candidate) => looksApart(candidate, bodySize)).length >= steady.length * 0.8;
     // "Question 4" counts just as a page number does.
     const isLong = key.endsWith('|?');
     if (!onlyNumber && isCounted && !apart && !(count >= 5 && (isLong || zone === 'bottom'))) continue;
+    const isEveryOther = /\|2[nr]-?\d+$/.test(key);
     const small = size <= bodySize * 0.93;
     // Numbers that head a poem or a lesson rise with the pages just as page numbers do.
     // At the right edge, or in one line with a header, they head nothing.
     const isAside = onlyNumber && steady.filter(({ page, segment, lines, line }) => segment.box[0] > pages[page]!.frame.width * 0.75 ||
       lines[line]!.segments.some((other) => repeated.has(other))).length >= steady.length * 0.8;
-    if (zone === 'top' && !isAside && !(isLong && count >= 5) && (!small || (isCounted && !onlyNumber))) {
+    const isBesideNumber = !onlyNumber && count >= 5 && steady.filter(({ segment, lines, line }) =>
+      lines[line]!.segments.some((other) => other !== segment && rising.has(other))).length >= steady.length * 0.8;
+    // The lines of a poem or a play do not run on, but no title heads nearly every page.
+    const isEverywhere = !onlyNumber && !isCounted && count >= 10 && count >= pagesWithText * 0.7;
+    if (zone === 'top' && !isAside && !isBesideNumber && !isEverywhere && !(isLong && count >= 5) && (!small || (isCounted && !onlyNumber))) {
       const flowing = steady.filter(({ page, segment }) => continuesText(rowsOf[page]!, rowsOf[page - 1], new Set([segment, ...repeated]))).length;
       if (flowing < Math.max(1, steady.length * (isCounted ? 0.3 : 0.2))) continue;
     }
     for (const { segment, offset } of steady) {
-      if (offset !== undefined) offsets.add(offset);
+      if (offset !== undefined && !isEveryOther) offsets.add(offset);
       reasons.set(segment, onlyNumber ? 'page-number' : zone === 'top' ? 'running-header' : 'running-footer');
     }
     if (count >= 3) (onlyNumber ? numberSlots : slots).push({ zone, y, size });
@@ -220,6 +245,18 @@ export function findRunningContent(pages: readonly PageSegments[], bodySize: num
       Math.abs(slot.size - segment.size) < slot.size * (recognized ? 0.2 : 0.03));
     if (inSlot) reasons.set(segment, zone === 'top' ? 'running-header' : 'running-footer');
   }
+
+  // Recognition breaks page numbers up and takes figures for letters. Beside the title of the book "I 7" can be nothing else.
+  for (const { segment, line, lines, text } of candidates) {
+    if (/^[\dIilOo][\dIilOo .,]{0,5}$/.test(text) && lines[line]!.segments.some((other) => other !== segment && reasons.get(other) === 'running-header')) reasons.set(segment, 'page-number');
+  }
+
+  // The title of a section stands beside the number of the page, and changes too soon to be known by its words.
+  const beside = candidates.filter(({ segment, line, lines, clearance }) => line === 0 && clearance >= 1.6 &&
+    lines[0]!.segments.some((other) => rising.has(other) && reasons.has(other)) && !reasons.has(segment));
+  const withNumber = new Set(candidates.filter(({ segment, line }) => line === 0 && rising.has(segment) && reasons.has(segment)).map(({ page }) => page));
+  const withTitle = new Set(candidates.filter(({ line, lines }) => line === 0 && lines[0]!.segments.length > 1 && lines[0]!.segments.some((other) => rising.has(other) && reasons.has(other))).map(({ page }) => page));
+  if (withTitle.size >= 5 && withTitle.size >= withNumber.size * 0.5) for (const { segment, zone } of beside) reasons.set(segment, zone === 'top' ? 'running-header' : 'running-footer');
 
   // Whatever repeats, a page never loses its last line.
   for (const { segments } of pages) {

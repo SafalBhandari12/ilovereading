@@ -1,7 +1,8 @@
+import type { OutlineEntry } from '../document/chapters';
 import { StorageError } from './errors';
 import { result } from './idb';
 import { updateBook } from './journal';
-import { libraryDatabase, pagesOf, writeLibrary } from './library-db';
+import { libraryDatabase, writeLibrary } from './library-db';
 import type { SavedPage, StoredBook, TextState } from './library-db';
 
 /**
@@ -9,7 +10,10 @@ import type { SavedPage, StoredBook, TextState } from './library-db';
  * something else in the same file, and `ocr` when recognition or its preparation changes.
  * Building the book from its pages is not stored, so changes to reconstruct.ts need nothing here.
  */
-export const textVersions = { extraction: 1, ocr: 1 };
+export const textVersions = { extraction: 2, ocr: 2 };
+
+/** The first page of a book also keeps the table of contents of the file, so that no list of books has to load it. */
+export type StoredPage = SavedPage & { outline?: OutlineEntry[] };
 
 /** Scanned pages are read again only for a new recognition, because each one takes seconds. */
 export const isCurrent = ({ extraction, ocr }: SavedPage) => (
@@ -45,7 +49,7 @@ export function advance({ nextPage, savedPages, failedPages, ...versions }: Text
 }
 
 /** Saves one page and moves the resume point in the same transaction. */
-export function savePage(saved: SavedPage, fileId: string): Promise<StoredBook> {
+export function savePage(saved: StoredPage, fileId: string): Promise<StoredBook> {
   const { bookId, pageIndex, failed } = saved;
   return writeLibrary(['books', 'pages'], async (transaction) => {
     const book = await updateBook(transaction, bookId, ({ fileId: current, text }) => {
@@ -59,21 +63,22 @@ export function savePage(saved: SavedPage, fileId: string): Promise<StoredBook> 
   });
 }
 
-export async function getPage(bookId: string, pageIndex: number): Promise<SavedPage | undefined> {
+export async function getPage(bookId: string, pageIndex: number): Promise<StoredPage | undefined> {
   return result((await libraryDatabase()).transaction('pages').objectStore('pages').get([bookId, pageIndex]));
 }
 
 /** The browser hands over one group at a time, because a long book can be larger than it moves in one piece. */
 const pagesAtOnce = 50;
 
-export async function getPages(bookId: string): Promise<SavedPage[]> {
+/** The pages of a book in order, or only the first ones. */
+export async function getPages(bookId: string, count = Infinity): Promise<StoredPage[]> {
   const database = await libraryDatabase();
-  const pages: SavedPage[] = [];
-  for (let range = pagesOf(bookId); ;) {
-    const group = await result<SavedPage[]>(database.transaction('pages').objectStore('pages').getAll(range, pagesAtOnce));
+  const pages: StoredPage[] = [];
+  for (let range = IDBKeyRange.bound([bookId, 0], [bookId, count], false, true); ;) {
+    const group = await result<StoredPage[]>(database.transaction('pages').objectStore('pages').getAll(range, pagesAtOnce));
     pages.push(...group);
     const last = group.at(-1);
     if (!last || group.length < pagesAtOnce) return pages;
-    range = IDBKeyRange.bound([bookId, last.pageIndex], [bookId, Infinity], true);
+    range = IDBKeyRange.bound([bookId, last.pageIndex], [bookId, count], true, true);
   }
 }

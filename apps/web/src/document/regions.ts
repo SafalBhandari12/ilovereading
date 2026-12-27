@@ -3,9 +3,10 @@ import {
   areaOf, centerInside, heightOf, median, middleOf, overlap, overlapArea, union, unionAll, widthOf,
 } from './geometry.ts';
 import type { Box, Frame } from './geometry.ts';
+import { leaveText, standsInLine } from './beside-drawings.ts';
 import { assembleFigures, hasCaption } from './figures.ts';
 import {
-  goesOnAsText, isOptions, isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments,
+  goesOnAsText, isOptions, isProse, isTabular, isThinRule, joinRegions, piecesText, segmentText, takeInside, toRows, toSegments, verticallyAligned,
 } from './layout.ts';
 import type { Piece, Region, Row, Segment } from './layout.ts';
 import { endsSentence, isMonospaced, isWordLike, listMarker } from './text.ts';
@@ -185,21 +186,62 @@ function isDecoration(rows: readonly Row[], box: Box) {
   return rows.length === 1 && rows[0]!.segments.length === 1 && heightOf(box) <= rows[0]!.size * 2.5;
 }
 
+/**
+ * A root that is drawn and not written: its stroke stands left of the number it covers, and its bar
+ * ends with it. A tint or a frame leaves about the same room on both sides. Without its sign the
+ * number would say something else, so both are shown as they are printed. A formula with a line of
+ * its own is shown whole.
+ */
+function isDrawnRoot(box: Box, rows: readonly Row[], pieces: readonly Piece[]) {
+  const [row] = rows;
+  if (rows.length !== 1 || row!.segments.length !== 1 || row!.text.length > 12 || !/[\p{L}\d]/u.test(row!.text) || !isWordlessFormula(row!.text)) return false;
+  const { size, box: under, segments } = row!;
+  const [before, after] = [under[0] - box[0], box[2] - under[2]];
+  const isInSentence = pieces.some((piece) => /\p{L}{3}/u.test(piece.text) && verticallyAligned(piece.box, under));
+  return isInSentence && segments[0]!.pieces[0]!.run.origin === 'digital' && before > size * 0.35 && before < size * 1.4 && after > -size * 0.2 && after < size * 0.25 &&
+    heightOf(box) > size * 0.8 && heightOf(box) < size * 2 && box[1] < under[1] + size * 0.15;
+}
+
+/** Lines around the whole page that return in the same place belong to its design. No table is as high and as often there. */
+export function findPageFrames(pages: readonly (readonly GraphicRegion[])[]): Set<GraphicRegion> {
+  const frames = pages.flatMap((graphics) => graphics.filter(({ kind, bbox }) => kind === 'vector' && bbox[3] - bbox[1] >= 0.88 && bbox[2] - bbox[0] >= 0.4));
+  const isSame = (a: GraphicRegion, b: GraphicRegion) => a.bbox.every((edge, index) => Math.abs(edge - b.bbox[index]!) < 0.004);
+  return new Set(frames.filter((frame) => {
+    const { length } = frames.filter((other) => isSame(frame, other));
+    return length >= 5 && length >= pages.length * 0.3;
+  }));
+}
+
+/**
+ * A root below the bar of a fraction, whose sign stands under the start of the bar. What it covers
+ * begins further down than a plain number would, and can hold fractions and raised figures of its own.
+ */
+function findRootBelow(bar: Box, near: readonly Piece[]): Piece[] {
+  const sign = near.find(({ text, box, size }) => text.trim() === '√' && Math.abs(box[0] - bar[0]) < size * 0.3 && Math.abs(box[1] - bar[3]) < size * 0.4);
+  if (!sign) return [];
+  return [sign, ...near.filter((piece) => piece !== sign && piece.box[0] > sign.box[2] - 1 && piece.box[2] < bar[2] + piece.size * 0.5 &&
+    middleOf(piece.box) > bar[3] && middleOf(piece.box) < sign.box[3] + sign.size * 0.2)];
+}
+
 /** A bar with something above and below it, on the level of the text beside it. */
 function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize: number): { region: Region; rule: Box }[] {
   const found: { region: Region; rule: Box }[] = [];
   const taken = new Set<Piece>();
-  for (const rule of rules) {
-    if (widthOf(rule) > bodySize * 40 || widthOf(rule) < heightOf(rule) || rule[3] - rule[1] > 2) continue;
+  const nearTo = (rule: Box) => pieces.filter((piece) => !taken.has(piece) && Math.abs(middleOf(piece.box) - middleOf(rule)) < piece.size * 2.5);
+  // Fractions inside of a root are a part of it.
+  const ordered = [...rules].map((rule) => ({ rule, hasRoot: findRootBelow(rule, nearTo(rule)).length > 1 })).sort((a, b) => Number(b.hasRoot) - Number(a.hasRoot));
+  for (const { rule, hasRoot } of ordered) {
+    // The bar of the root can be drawn together with that of the fraction.
+    if (widthOf(rule) > bodySize * 40 || widthOf(rule) < heightOf(rule) || heightOf(rule) > (hasRoot ? 3.5 : 2)) continue;
     const level = middleOf(rule);
-    const near = pieces.filter((piece) => !taken.has(piece) && Math.abs(middleOf(piece.box) - level) < piece.size * 2.5);
+    const near = nearTo(rule);
     const within = near.filter(({ box, size }) => box[0] > rule[0] - size * 0.5 && box[2] < rule[2] + size * 0.5);
     /** With the raised and lowered figures of its line, which stand further from the bar. */
     const withScripts = (side: readonly Piece[], direction: -1 | 1) => side.length === 0 ? [] : within.filter((piece) => side.includes(piece) ||
       ((middleOf(piece.box) - level) * direction > 0 && side.some(({ box, size }) => piece.size < size * 0.85 &&
         overlap(piece.box[1], piece.box[3], box[1], box[3]) > heightOf(piece.box) * 0.3)));
-    const above = withScripts(within.filter(({ box, size }) => middleOf(box) < level - size * 0.2 && level - box[3] < size * 0.35), -1);
-    const below = withScripts(within.filter(({ box, size }) => middleOf(box) > level + size * 0.2 && box[1] - level < size * 0.35), 1);
+    const above = withScripts(within.filter(({ box, size }) => middleOf(box) < level - size * 0.2 && (hasRoot ? rule[1] : level) - box[3] < size * 0.35), -1);
+    const below = hasRoot ? findRootBelow(rule, near) : withScripts(within.filter(({ box, size }) => middleOf(box) > level + size * 0.2 && box[1] - level < size * 0.35), 1);
     const parts = [...above, ...below];
     const beside = near.filter((piece) => !parts.includes(piece) && Math.abs(middleOf(piece.box) - level) < piece.size * 0.28 &&
       Math.max(piece.box[0] - rule[2], rule[0] - piece.box[2]) < piece.size * 2);
@@ -211,7 +253,7 @@ function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize
     // The bar of a root covers what stands under it, whatever the line above ends with.
     // Its own sign touches the bar, unlike that of a root on the next line.
     // Below that bar, another one parts a fraction within the root.
-    const root = near.filter(({ text, box, size }) => text.trim() === '√' && Math.abs(box[2] - rule[0]) < size * 0.4 &&
+    const root = hasRoot ? undefined : near.filter(({ text, box, size }) => text.trim() === '√' && Math.abs(box[2] - rule[0]) < size * 0.4 &&
       !rules.some((other) => other[3] < rule[1] && rule[1] - other[3] < size * 1.6 && Math.abs(box[2] - other[0]) < size * 0.1 && other[2] >= rule[2] - 1))
       .sort((a, b) => Math.abs(a.box[2] - rule[0]) - Math.abs(b.box[2] - rule[0]))[0];
     if (root) members = below.length > 0 ? [root, ...below] : [];
@@ -222,6 +264,24 @@ function findFractions(rules: readonly Box[], pieces: readonly Piece[], bodySize
     found.push({ rule, region: { kind: 'equation', box: union(rule, unionAll(members.map(({ box }) => box))), pieces: members, inline: 'fraction', label } });
   }
   return found;
+}
+
+export const blankLabel = '___';
+
+/**
+ * A line in the place of words: a blank to fill in, or the name of an author who was named before.
+ * It fills a gap of its line near the baseline, while an underline has its words above it.
+ */
+function findBlanks(rules: readonly Box[], pieces: readonly Piece[]): Region[] {
+  return rules.flatMap((rule): Region[] => {
+    if (heightOf(rule) > 2) return [];
+    const level = pieces.filter(({ box, size, run, text }) => run.origin === 'digital' && text.trim() && widthOf(rule) > size * 0.9 && widthOf(rule) < size * 20 &&
+      rule[1] > box[1] + size * 0.3 && rule[3] < box[3] + size * 0.1);
+    const isFree = level.every(({ box, size }) => overlap(box[0], box[2], rule[0], rule[2]) < size * 0.15);
+    const touches = level.some(({ box, size }) => Math.abs(box[0] - rule[2]) < size * 0.5 || Math.abs(rule[0] - box[2]) < size * 0.5);
+    const above = pieces.some(({ box, size }) => overlap(box[0], box[2], rule[0], rule[2]) > 0 && box[3] <= rule[3] + size * 0.1 && rule[1] - box[3] < size * 0.25);
+    return isFree && touches && !above ? [{ kind: 'figure', box: rule, pieces: [], inline: 'icon', label: blankLabel }] : [];
+  });
 }
 
 /** Above this many, drawing each picture on its own would slow the reader down. */
@@ -264,6 +324,7 @@ export function findRegions(
   allPieces: readonly Piece[],
   frame: Frame,
   bodySize: number,
+  pageFrames: ReadonlySet<GraphicRegion> = new Set(),
 ): FoundRegions {
   const pageArea = frame.width * frame.height;
   let pieces = [...allPieces];
@@ -271,7 +332,7 @@ export function findRegions(
   const backdrops: Region[] = [];
   const omitted: Omitted[] = [];
   const omit = (box: Box, reason: OmittedReason) => { omitted.push({ box, reason }); };
-  const boxes = graphics.map((graphic) => ({ ...graphic, box: frame.toFrame(graphic.bbox) }));
+  const boxes = graphics.map((graphic) => ({ ...graphic, box: frame.toFrame(graphic.bbox), isPageFrame: pageFrames.has(graphic) }));
   const rules = boxes.filter(({ kind, box, mark }) => kind === 'vector' && mark === undefined && isThinRule(box)).map(({ box }) => box);
   const claim = (region: Region) => {
     const claimed = new Set(region.pieces);
@@ -280,7 +341,7 @@ export function findRegions(
   };
 
   const fractions = findFractions(rules, pieces, bodySize);
-  const inFraction = new Set(fractions.map(({ rule }) => rule));
+  const inFraction = new Set(rules.filter((rule) => fractions.some((fraction) => fraction.rule === rule || centerInside(rule, fraction.region.box))));
 
   /** Leaves out a frame or tint, and keeps what is drawn on it apart from the text. */
   const omitFrame = (box: Box, parts: readonly NormBox[] = []) => {
@@ -293,7 +354,7 @@ export function findRegions(
     }
   };
 
-  for (const { kind, box, mark, hiddenText, missing, parts } of boxes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
+  for (const { kind, box, mark, hiddenText, missing, parts, isPageFrame } of boxes.sort((a, b) => areaOf(b.box) - areaOf(a.box))) {
     if (mark !== undefined || (kind === 'vector' && isThinRule(box))) continue;
     const { inside } = takeInside(pieces, box);
     if (missing) {
@@ -313,7 +374,7 @@ export function findRegions(
       if (!unreadInk && areaOf(box) >= pageArea * 0.5) regions.push(...findScanGaps(box, inside, frame));
       continue;
     }
-    if (kind === 'vector' && areaOf(box) >= pageArea * 0.95) {
+    if (isPageFrame || (kind === 'vector' && areaOf(box) >= pageArea * 0.95)) {
       omitFrame(box, parts);
       continue;
     }
@@ -327,6 +388,10 @@ export function findRegions(
         return { regions: [], backdrops: [], pieces: [], marks: [], omitted: [], wholePage: true };
       }
     }
+    if (kind === 'vector' && isDrawnRoot(box, rows, pieces)) {
+      claim({ kind: 'equation', box, pieces: inside, inline: 'fraction', label: '' });
+      continue;
+    }
     if (kind === 'vector' && inside.length > 0 && isDecoration(rows, box)) {
       omitFrame(box, parts);
       continue;
@@ -335,7 +400,8 @@ export function findRegions(
   }
   const scans = omitted.filter(({ reason }) => reason === 'text-background');
   for (const ink of unreadInk ?? []) {
-    const box = frame.toFrame(ink);
+    const whole = frame.toFrame(ink);
+    const box = leaveText(whole, pieces, bodySize) ?? whole;
     // A picture that is shown anyway needs no second one of its parts.
     if (!scans.some((scan) => centerInside(box, scan.box))) continue;
     const { inside } = takeInside(pieces, box);
@@ -349,7 +415,9 @@ export function findRegions(
     }
     // A ticked box is often read as a letter or two, which would say nothing in its label.
     else if (heightOf(box) < bodySize * 1.8 && widthOf(box) < bodySize * 1.8) claim({ kind: 'figure', box, pieces: inside, inline: 'mark', label: '' });
-    else claim({ kind: 'figure', box, pieces: inside });
+    // Words in a line of text that were read badly. The line keeps their place.
+    else if (standsInLine(box, inside, pieces, bodySize)) claim({ kind: 'figure', box, pieces: inside, inline: 'icon', label: '' });
+    else claim({ kind: 'figure', box, pieces: inside, ...(box === whole ? {} : { shown: whole }) });
   }
   for (const algorithm of findAlgorithms(rules, pieces)) claim(algorithm);
   for (const table of findRuledTables(rules.filter((rule) => !inFraction.has(rule)), pieces)) claim(table);
@@ -364,6 +432,8 @@ export function findRegions(
     pieces = pieces.filter((piece) => !members.has(piece));
     merged.push(region);
   }
+  const blanks = findBlanks(rules.filter((rule) => !isInside(rule)), pieces);
+  if (blanks.length <= maxInlineMarks) merged.push(...blanks);
   for (const rule of rules) if (!isInside(rule)) omit(rule, 'decoration');
 
   const loose = boxes.flatMap(({ box, mark }) => mark === undefined || isInside(box) ? [] : [{ box, mark }]);
@@ -383,7 +453,8 @@ export function findRegions(
 
 const mathSign = /[=<>≤≥≈≠≡±×÷∝→∂∑∏∫√∞∈∇⋅]/;
 const relation = /[=<>≤≥≈≠≡∝→]/;
-const mathFont = /^(?:CMMI|CMSY|CMEX|MSAM|MSBM|EUFM|Symbol|.*Math)/i;
+/** The mathematics fonts of TeX and those made after them, and others with that word in their name. */
+export const mathFont = /^(?:CMMI|CMBSY|CMSY|CMEX|MSAM|MSBM|EU[FRS]M|MT(?:MI|SY|EX)|[rtp]xb?(?:mi|sy|ex)|Symbol|StandardSym|.*Math)/i;
 const functionNames = /^(?:sinh?|cosh?|tanh?|log|exp|max|min|limsup|lim|mod|arcsin|arccos|arctan|const|where)$/i;
 
 function hasWords(text: string) {
@@ -397,22 +468,30 @@ export const isWordless = (text: string) =>
 /** The same where two letters next to each other may be a product. */
 export const isWordlessFormula = (text: string) => isWordless(text.replace(/(?<!\p{L})\p{L}{2}(?!\p{L})/gu, ''));
 
+const equationNumber = /^\(\d{1,3}(?:\.\d+)?[a-z]?\)$/;
+
+/** An arrow with its name above it. Read in one line, the name would stand behind the formula. */
+const hasNamedArrow = ({ text, segments }: Row) => /[→←↔⇒⇐⇔↦↪]/.test(text) && !/\p{Ll}{2,} \p{Ll}{3,}/u.test(text) &&
+  segments.some((name) => name.pieces[0]!.run.origin === 'digital' &&
+    segments.some((line) => line !== name && name.size < line.size * 0.85 && name.box[0] > line.box[0] && name.box[2] < line.box[2]));
+
 /** Displayed formulas, judged from symbols, the absence of words, and white space around them. */
 export function isEquation(row: Row, before: Row | undefined, after: Row | undefined, left: number, pitch: number) {
   const { text, box } = row;
   if (text.length > 160 || isMonospaced(row)) return false;
   // A number of its own at the end of the line leaves no doubt, whatever names the formula uses.
   const isNumbered = /\(\d{1,3}(?:\.\d+)?[a-z]?\)$/.test(text) && box[0] - left > row.size && text.split(' ').filter(hasWords).length <= 3;
-  if (hasWords(text) && !isNumbered) return false;
+  if (hasWords(text) && !isNumbered && !hasNamedArrow(row)) return false;
   const letters = row.segments.flatMap((segment) => segment.pieces);
   const inMathFont = letters.filter(({ run }) => mathFont.test(run.fontName ?? '')).length > letters.length / 2;
-  if (!inMathFont && !(relation.test(text) && /[\p{L}\d]\S*\s*[=<>≤≥≈≠≡∝→]\s*\S/u.test(text))) return false;
+  // Recognition makes such signs of dust, so there they have to touch what they relate.
+  const isRelated = isRecognizedRow(row) ? /[\p{L}\d]\S*\s*[=<>≤≥≈≠≡∝→]\s*\S/u : /[\p{L}\d][^\p{L}\d]*[=<>≤≥⩽⩾≈≠≡∝→]\s*\S/u;
+  if (!inMathFont && !isRelated.test(text)) return false;
   const roomBefore = !before || middleOf(box) - middleOf(before.box) > pitch * 1.25;
-  const roomAfter = !after || middleOf(after.box) - middleOf(box) > pitch * 1.25;
+  const roomAfter = !after || equationNumber.test(after.text) || middleOf(after.box) - middleOf(box) > pitch * 1.25;
   return box[0] - left > row.size || (roomBefore && roomAfter);
 }
 
-const equationNumber = /^\(\d{1,3}(?:\.\d+)?[a-z]?\)$/;
 
 /** A short line without words, or one whose only words are the names of quantities. */
 export const isFormulaPart = (text: string) => text.length <= 48 && !endsSentence(text) &&

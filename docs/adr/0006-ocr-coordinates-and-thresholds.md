@@ -12,6 +12,10 @@ This replaces the worker per recognition and the scalar-only core in [ADR 0003](
 
 Many scans bring an invisible text layer, or letters traced from the scan, that another program recognized. Reconstruction treats such text as recognized: its boxes, sizes and spaces are estimates, and the reader is told that it comes from a scan. It has no confidence values. The page is not read again when that text is poor, which remains open.
 
+Tesseract sometimes gives a word a box that reaches over the next word of its line. This happened to about 1 in 75 words of two old books and to 1 in 600 of a third. Reconstruction takes overlapping words for a doubt, so the box now ends where the next word starts.
+
+A page that is nothing but scans and hidden text is drawn straight from its decoded pictures. Before, PDF.js decoded the same pictures a second time to draw them, which took most of the time for books that bring their own text layer. A page with any other visible content, transparency or a mask is drawn by PDF.js as before. While one page is recognized, the next one is already read from the file.
+
 OCR reports words only, so a drawing on a scan used to vanish. The raster is now compared with the word boxes. A word explains the ink under it only when its confidence is at least 75, because Tesseract reads signatures, handwriting and ticked boxes as doubtful words. Such a word stays in the text and its place is also shown as a picture. Whatever differs from the paper around it and lies outside those words is passed on as `unreadInk`, and reconstruction shows it as a picture. Grain, dust, slow shadows, page edges and plain rules are ignored. A scan that brings its own invisible text layer is rendered once at 100 dpi for the same check. If the raster yields more than 30 pieces the check gives no answer, and every large gap in the text is shown instead.
 
 Form entries, comments and stamps are drawn on the raster, because they are part of what the page shows. OCR can therefore read them.

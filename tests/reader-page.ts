@@ -34,6 +34,26 @@ export async function showBook(page: Page, timeout = 30_000) {
   await expect(pageStatus(page)).toBeVisible();
 }
 
+/** Waits for the text of the whole book. A long one can be read before that, up to where the text is ready. */
+export async function showWholeBook(page: Page, timeout = 60_000) {
+  await showBook(page, timeout);
+  await expect(async () => {
+    const newer = page.getByRole('button', { name: 'Show it' });
+    if (await newer.isVisible()) await newer.click({ timeout: 1000 });
+    await expect(page.locator('div.reflow-strip')).toHaveCount(0, { timeout: 500 });
+  }).toPass({ timeout });
+}
+
+/** Turns pages until something stands on the pages that are shown. */
+export async function turnTo(page: Page, wanted: Locator) {
+  const shown = page.locator('.reflow-page:not([inert])').filter({ has: wanted });
+  while (await shown.count() === 0) {
+    const status = await pageStatus(page).textContent();
+    await page.keyboard.press('ArrowRight');
+    await expect(pageStatus(page)).not.toHaveText(status!);
+  }
+}
+
 export async function closeBook(page: Page) {
   await page.getByRole('button', { name: 'Close book' }).click();
   await expect(page.getByRole('heading', { name: 'Books on this device' })).toBeVisible();

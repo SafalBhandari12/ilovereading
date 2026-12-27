@@ -13,9 +13,16 @@ All files are in `apps/web/src/reflow/`.
 | `book-file.ts` | `BookFile`, all that the reader needs from a book. `storedFile` works on the storage, `temporaryFile` keeps everything in memory. |
 | `use-book-pdf.ts` | Opens the PDF, asks for a password, and opens the file again when PDF.js holds too much of it. |
 | `use-book-text.ts` | Loads the text or prepares it, with progress, stop, retry and the switch to a newer text. |
-| `use-annotations.ts`, `use-position.ts` | Highlights and the reading place. Highlights are stored first and shown after that. |
+| `use-annotations.ts`, `use-position.ts` | Highlights and the reading place. Highlights are stored first and shown after that. A move that the reader did not ask for is shown and not stored. |
 | `original-view.tsx` | The pages of the PDF, one at a time. Only the page on screen is in memory. |
-| `open-book.ts`, `text-worker.ts`, `build-text.ts` | Build the book from its pages in a worker, because 1,000 pages take seconds. |
+| `open-book.ts`, `text-worker.ts`, `build-text.ts` | Build the book from its pages in a worker, because 1,000 pages take seconds. The result is a `BookText`, see below. |
+| `text-parts.ts`, `use-quiet-take-over.ts`, `use-untouched.ts` | When the pages read so far become a text of their own, and when a longer one replaces it without asking. |
+| `advice-strip.tsx` | The advice for somebody who already reads the text, with its two answers. |
+| `book-texts.ts` | What is said about the text of a book as a whole: advice, parts, footnotes. |
+| `note-mark.tsx`, `note-text.ts` | The mark of a footnote and the card with its note. `noteBlocks` finds all paragraphs of the note. |
+| `copied-text.ts` | `copiedText(document, ranges)`, the only way to the clipboard. |
+| `chapter-list.tsx` | The list behind “Chapters”. The button is only there when the book has chapters. |
+| `text.css` | Verse and footnotes. Measuring uses it, so it belongs to pagination. |
 | `book-facts.ts`, `book-context.ts` | Worked out once per book: page sizes, notices by block, and text that stands apart. Pages read them from a React context. |
 | `page-doubts.ts` | Pure. Turns page warnings into sentences for the reader, one for each row of pages. |
 | `locator.ts` | Pure. `createLocator`, `createPosition`, `sourceBoxes`, `quoteText`. `resolveLocator` returns `verified`, `moved` or `unresolved`. The original page, the boxes and the quoted words decide, and block ids are only a hint. `resolvePosition` may fall back to the nearest text on the page. |
@@ -25,6 +32,46 @@ All files are in `apps/web/src/reflow/`.
 | `coverage-notes.ts` | What the About panel says. It claims only what the coverage ledger records. |
 | `dom-selection.ts` | Selection to text ranges and back. Relies on `data-block-id`, `data-start` and `data-end`, and on elements holding the block text unchanged. |
 | `turn.ts`, `paged-view.tsx` | Turn rules, and the animation, swipe and edge click. |
+
+### `BookText`
+
+| Field | Meaning |
+| --- | --- |
+| `document`, `facts` | The blocks, and what was worked out from them. |
+| `chapters` | `Chapter[]`, from the table of contents of the PDF or from headings. In a part, only those of its pages. |
+| `advice` | `{ text }` when the original pages are the better start, with the sentence that says why. Otherwise null. A part can have it too, and the whole book can take it back. |
+| `soFar` | `{ pages, pageCount }` while the text holds only pages 1 to `pages`, which are the `completePages` of the engine. Null for the whole book. |
+
+### Original or text first
+
+`book-view.tsx` shows the original pages until the text reaches the page being read. A new text takes over by itself only within 5 seconds and if nobody has touched the pages. A book with `advice` opens with its original pages and the reason, until the reader has chosen once. After that the stored mode counts.
+
+In a long book the advice can come late, when a text without it is already on screen. The longest text known decides, also while it waits to be shown.
+
+- Nobody has touched the text, and it came by itself: the original pages come back, with the reason. The text that came by itself is not stored as a reading place, so a reload begins in the same way.
+- Somebody reads already: the page stays. A strip gives the reason and offers “Show the original pages” or “Keep reading here”. It is there again after a reload until it is answered.
+
+Whoever left off in the text counts as reading, also when the book was closed while it was prepared. Each choice between text and original answers the advice, and `adviceSeen` in the stored position keeps that. The About panel goes on giving the reason.
+
+### Reading before the last page is ready
+
+`useBookText` returns `text`, `newer`, `showNewer` and `reaches(pageIndex)`. The first part is built after 12 pages, and each next one after twice as many pages and at least 10 seconds. After 75% of the pages only the whole text is worth it. If the preparation stops or fails, the pages read by then become a part. A part without a complete page is no text at all: `openText` resolves to null and the original pages stay alone.
+
+Whatever speaks about the book has to know `soFar`. The page count and the progress say “so far”, the About panel and the chapter list name the pages they are about, and a highlight on a later page is “not ready yet” instead of “not found”. The last paragraph of a part can end on the page after it. A reader who goes from there to the original can always come back.
+
+`TextStatus.state` changes with the stored pages. The hook remembers from which state the whole text was built and offers a new one when they differ, also when another tab read the pages.
+
+A text on screen is never exchanged in the middle of reading. `useQuietTakeOver` does it while the original pages are shown, in a hidden tab, before the first page was touched, or three PDF pages before the end of a part, and never while text is selected or typed. Otherwise the reader is offered “Show it” once the whole book is ready. The place is carried by its locator. The words stay on screen, but the page can end a line earlier or later, because running titles and type sizes are judged again with more pages.
+
+A long text (over 200,000 characters) shows eight pages from the reading place at once (`layoutDocument` option `first`, `BookLayout.isPartial`) and lays out the rest behind them.
+
+### Verse, footnotes and signs
+
+- A block with `lines` has one element for each line. A line that does not fit goes on 1.75em further in. An indent takes at most 30% of the width. A page can end after any line.
+- `continuesLines` removes the space before a block, on screen and in copied text.
+- A note can have several paragraphs, but `NoteLink` names only the first. `noteBlocks` adds those right below it in the same column and type size, up to the next one that opens with a mark. A note that goes on in the next column or on the next page is shown up to there.
+- The mark of a footnote is a `role="button"` inside the sentence, so it can still be selected and copied. Its card is a popover: Escape, a press outside or “Close” ends it, and the focus returns to the mark.
+- Copying uses `textWithPictures`. A sign that nobody can name is copied as U+FFFC, never as nothing. Locators quote the plain text.
 
 The app hides the reader instead of closing it when another view opens. `useStageSize` then keeps the last size, a layout under way stops, and coming back does not lay the book out again. `useBookLayout` skips a layout it already has.
 
@@ -37,7 +84,7 @@ Each layout adds a `reflow-layout` performance measure with page count, busy tim
 A notice says in plain words what may be wrong with the text of a PDF page and has a button that opens that page. `startNotices` stand before the text, `notices` after it or at the exact place where something is missing.
 
 - **Place** The notice comes before the first block of the page. If the page starts inside a paragraph, it comes before that paragraph. It never separates a heading from its text or a picture from its caption.
-- **Rows** A warning on pages in a row is said once, at the first page, with all page numbers. One page without the warning does not end a row, and pages without text are not counted. A reader who opens the book in the middle of a row does not see the notice. “Check text” still lists every page.
+- **Rows** A warning on pages in a row names all of them. In a row of up to three pages each page says it. In a longer one the first page says it, then the start of each chapter, and at least every tenth page. One page without the warning does not end a row, and pages without text are not counted.
 - **Whole book** A warning on at least 80% of the text pages, in a book of four or more, is said once at the start of the book.
 - **One notice for a page** All warnings that begin on a page share one notice, together with its page-level message about missing content. Marks at an exact place stay there.
 - **Pictures** A page shown only as a picture gets no such notice, because the reader sees the original.
@@ -72,7 +119,11 @@ Text contrast is at least 11:1 on every paper, secondary text at least 5.8:1, an
 - The focus, spacing, forced-colour and page-turn checks of the UI review ran only in Chromium.
 - Raw swipes are tested only in Chromium, because Playwright cannot send them in Firefox or WebKit.
 - A highlight can change the width of a line slightly at its edges. The page has spare room below the text, but a following page is not cut again.
-- Long books cut from the start every time, so a font change waits for the whole book.
+- Long books cut from the start every time, so a font change waits for the whole book. Only the first layout after opening shows eight pages before that.
+- Verse that the reconstruction takes for prose, or the other way round, looks wrong here. Prose with very uneven lines was seen as verse in made-up test pages.
+- A key pressed while the pages are being laid out turns nothing.
+- The limits for parts (12 pages, twice as many, 10 seconds, 75%) are guesses that were not tested with readers.
+- The chapters are only offered beside the text, not beside the original pages. The list does not mark the chapter being read.
 - Right-to-left text, vertical text and very large pictures have no visual test.
 - The text takes over from the original pages by itself only if it is ready within 5 seconds and nobody has touched them. The limit is a guess and was not tested with readers.
 - A highlight is only made in the text. The original pages show highlights but have no text to select yet.
@@ -86,9 +137,9 @@ Text contrast is at least 11:1 on every paper, secondary text at least 5.8:1, an
 ```sh
 pnpm exec vitest run apps/web/src/reflow
 READER_OUT_DIR=dist-reflow pnpm build
-READER_OUT_DIR=dist-reflow E2E_PORT=4175 pnpm test:e2e tests/reflow.spec.ts tests/reflow-notices.spec.ts tests/persistence.spec.ts
+READER_OUT_DIR=dist-reflow E2E_PORT=4175 pnpm test:e2e tests/reflow.spec.ts tests/reflow-notices.spec.ts tests/verse-and-notes.spec.ts tests/reading-parts.spec.ts tests/persistence.spec.ts
 ```
 
-Vite 8.4 allows one preview per project. The last command fails with "Found another Vite preview process" while another builder's tests run, so run browser suites one at a time.
+The tests use `scripts/serve.mjs`, which sends the headers of the real host. Run browser suites one at a time, because load alone can make them time out.
 
 **Resume point** Test selection, swipes and the page turn on a real iPhone and Android phone.

@@ -35,6 +35,14 @@ describe('pagination', () => {
       .toEqual([[true, false], [false, false], [false, true]]);
   });
 
+  it('starts inside a paragraph and cuts the rest as the whole book is cut', () => {
+    const whole = paginate(50, [textBlock(0, 12), textBlock(1, 3)]);
+    const rest = textBlock(0, 7, { start: 5 * lineLength, length: 12 * lineLength, offsetAtLine: (line) => (5 + line) * lineLength });
+    const pages = paginate(50, [rest, textBlock(1, 3)]);
+    expect(shape(pages)).toEqual(shape(whole).slice(1));
+    expect(pages[0]?.fragments[0]?.isStart).toBe(false);
+  });
+
   it('avoids a single line at the foot or head of a page', () => {
     expect(shape(paginate(50, [textBlock(0, 4), textBlock(1, 4)]))).toEqual([[[0, 0, 4]], [[1, 0, 4]]]);
     expect(shape(paginate(50, [textBlock(0, 6)]))).toEqual([[[0, 0, 4]], [[0, 4, 6]]]);

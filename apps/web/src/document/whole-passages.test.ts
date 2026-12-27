@@ -142,7 +142,8 @@ describe('text beside drawings on a scan', () => {
   const runs = (own: readonly string[], y: number) => own.flatMap((line, index) => words(line, 40, y + index * 13));
 
   test('a passage that loses words to a drawing is shown whole', () => {
-    const all = [...runs(above, 60), ...runs(passage, 200)];
+    // Recognition is not sure of the words that it found in the drawing.
+    const all = [...runs(above, 60), ...runs(passage, 200).map((own) => own.bbox[2] * 400 > 200 ? { ...own, confidence: 61 } : own)];
     const drawing = box(196, 150, 380, 320);
     const document = expectComplete([page(all, { graphics: [scan], unreadInk: [drawing] })]);
     expect(texts(document)).toEqual([above.join(' '), `[unknown] ${passage.join('\n')}`]);

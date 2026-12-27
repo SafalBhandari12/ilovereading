@@ -2,10 +2,11 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import { isTextBlock } from '../document/model';
-import type { InlineRegion, InlineStyle, PageCoverage, ReflowDocument } from '../document/model';
+import type { Block, InlineRegion, InlineStyle, PageCoverage, ReflowDocument } from '../document/model';
 import { FactsContext } from './book-context';
 import { bookFacts } from './book-facts';
 import { coverageNotes } from './coverage-notes';
+import { noteBlocks, noteStart } from './note-text';
 import { PageContent } from './page-content';
 import { wholeBlock } from './paginate';
 import type { Fragment } from './paginate';
@@ -225,4 +226,86 @@ it('gives text that the source set apart a blank line instead of an indent', () 
   document.blocks[2]!.sources = [{ pageIndex: 0, bbox: [0.1, 0.09, 0.9, 0.11], start: 0, end: 10 }];
   const classes = [...render(document).matchAll(/<p[^>]*class="([^"]*)"/g)].map(([, names]) => names);
   expect(classes).toEqual(['reflow-paragraph', 'reflow-paragraph reflow-indented', 'reflow-paragraph']);
+});
+
+describe('verse', () => {
+  const poem = 'The lamp burns low\nAnd no one comes\nto trim the light';
+  const lines = [{ start: 0, indent: 0 }, { start: 19, indent: 2 }, { start: 36, indent: 0 }];
+  const verse = (more = {}) => {
+    const document = sampleDocument([{ id: 'p', text: 'Prose.' }, { id: 'a', text: poem }, { id: 'b', text: 'Prose again.' }]);
+    Object.assign(document.blocks[1]!, { lines, ...more });
+    return document;
+  };
+
+  it('gives each line an element of its own and keeps every character', () => {
+    const html = render(verse());
+    expect(html.match(/<span class="reflow-line"[^>]*>[^<]*<\/span>/g)).toEqual([
+      '<span class="reflow-line">The lamp burns low\n</span>', '<span class="reflow-line" style="--indent:2em">And no one comes\n</span>',
+      '<span class="reflow-line">to trim the light</span>',
+    ]);
+    expect(plain(/<p data-block-index="1"[^>]*>(.*?)<\/p>/s.exec(html)?.[1])).toBe(poem);
+    // Neither the poem nor the prose after it opens like a paragraph that goes on.
+    expect(html).not.toContain('reflow-indented');
+    expect(render(verse({ continuesLines: true }))).toContain('reflow-verse-on');
+  });
+
+  it('keeps a highlight over a line end exact', () => {
+    const html = render(verse(), { blockId: 'a', start: 9, end: 22 });
+    expect(html.match(/<mark[^>]*>[^<]*<\/mark>/g)?.map(plain)).toEqual(['burns low\n', 'And']);
+  });
+
+  it('goes on in the middle of a line on the next page', () => {
+    const { blocks } = verse();
+    const fragment = { blockIndex: 1, start: 23, end: poem.length, isStart: false, isEnd: true, above: 0, below: 0 };
+    const html = renderToStaticMarkup(createElement(PageContent, { blocks, fragments: [fragment], area: { width: 300, height: 500 } }));
+    expect(html).toContain('<span class="reflow-line reflow-line-rest" style="--indent:2em">no one comes\n</span>');
+    expect(plain(html)).toBe(poem.slice(23));
+  });
+});
+
+it('makes the mark of a footnote a control and leaves the text whole', () => {
+  const document = styled('The ferry left.3 Nobody saw it.', [{ start: 15, end: 16, kind: 'superscript' }]);
+  Object.assign(document.blocks[0]!, { notes: [{ start: 15, end: 16, blockId: 'n' }] });
+  const html = render(document);
+  expect(html).toContain('role="button" tabindex="0" aria-label="Show footnote 3"');
+  expect(html).toContain('<sup>3</sup></span>');
+  expect(plain(inside(html, 'p'))).toBe('The ferry left.3 Nobody saw it.');
+  expect([noteStart('3 See the log.', '3'), noteStart('*See the log.', '*'), noteStart('12. See', '12')]).toEqual([2, 1, 4]);
+});
+
+describe('the paragraphs of a footnote', () => {
+  type Placed = { id: string; text: string; top: number; left?: number; line?: number; page?: number; type?: 'paragraph' | 'heading' | 'listItem' };
+  const blocks = (...placed: Placed[]): Block[] => placed.map(({ id, text, top, left = 0.1, line = 0.01, page = 0, type = 'paragraph' }) => ({
+    id, text, ...(type === 'heading' ? { type, level: 2 as const } : { type }), origin: 'digital' as const, confidence: null,
+    sources: [{ pageIndex: page, bbox: [left, top, left + 0.35, top + line], start: 0, end: text.length }],
+  }));
+  const idsOf = (...after: Placed[]) => noteBlocks(blocks({ id: 'body', text: 'Text.', top: 0.5, line: 0.014 }, { id: 'n1', text: '1 See the log.', top: 0.8 }, ...after), 'n1').map(({ id }) => id);
+
+  it('are the ones right below it in the same type, up to the next note', () => {
+    expect(idsOf({ id: 'a', text: 'It is lost.', top: 0.815 }, { id: 'b', text: 'So is the boat.', top: 0.83 }, { id: 'n2', text: '2 In winter.', top: 0.845 }, { id: 'c', text: 'More.', top: 0.86 }))
+      .toEqual(['n1', 'a', 'b']);
+    expect(idsOf({ id: 'a', text: '1890 was the year.', top: 0.815 })).toEqual(['n1', 'a']);
+  });
+  it('are not the text of the next column, of the next page or in other type', () => {
+    expect(idsOf({ id: 'a', text: 'Next column.', top: 0.1, left: 0.55 })).toEqual(['n1']);
+    expect(idsOf({ id: 'a', text: 'Beside it.', top: 0.815, left: 0.55 })).toEqual(['n1']);
+    expect(idsOf({ id: 'a', text: 'Next page.', top: 0.815, page: 1 })).toEqual(['n1']);
+    expect(idsOf({ id: 'a', text: 'Large.', top: 0.815, line: 0.014 })).toEqual(['n1']);
+    expect(idsOf({ id: 'a', text: 'Heading', top: 0.815, type: 'heading' })).toEqual(['n1']);
+  });
+  it('are none when the note is not there', () => expect(noteBlocks(blocks({ id: 'a', text: 'Text.', top: 0 }), 'n1')).toEqual([]));
+});
+
+it('tells the numbers of pages, lines and paragraphs apart', () => {
+  const document = sampleDocument([{ id: 'a', text: 'Text.' }]);
+  document.coverage = [{
+    pageIndex: 0, warnings: [], totalRuns: 4, inBlocks: 1, inRegions: 0,
+    excluded: [
+      { text: '5', bbox: [0, 0, 1, 1], reason: 'page-number', isLineNumber: true }, { text: '7', bbox: [0, 0, 1, 1], reason: 'page-number' },
+      { text: '12', bbox: [0, 0, 1, 1], reason: 'page-number', isLineNumber: true, isParagraphNumber: true },
+    ],
+  }];
+  expect(coverageNotes(document).map(({ text }) => text)).toEqual([
+    'Printed page numbers on PDF page 1.', 'Printed line numbers on PDF page 1.', 'Printed paragraph numbers on PDF page 1.',
+  ]);
 });

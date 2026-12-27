@@ -17,6 +17,29 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
+## M3 reconstruction
+
+The text of a PDF is rebuilt more faithfully, and the reader shows it. See [Reconstruction](agents/reconstruction.md), [Reader](agents/reflow.md) and [ADR 0005](adr/0005-hybrid-reconstruction.md).
+
+| Requirement | State |
+| --- | --- |
+| P07 | Verse and plays keep their lines, footnotes open beside their mark, chapters are listed, signs that cannot be read safely stay pictures. Text that may be wrong has a notice |
+| P02, P21 | A long book can be read after its first 12 pages. The whole text takes over without losing the place |
+| P06 | A doubtful word in a scan gives the notice that mistakes are likely |
+
+Two blind reviews compared rebuilt pages with the originals, each on 12 documents that were new to the project:
+
+| Review | Engine | Pages right | Wrong with a notice or picture | Wrong without |
+| --- | --- | --- | --- | --- |
+| Round 6 | 7 | 76 of 96 | 7 | 13 |
+| Round 7 | 8 | 71 of 95 | 5 | 19 |
+
+In round 7 one-column books had 23 of 24 pages right, two-column papers 14 of 23 and scans 6 of 16. The documents differ between the rounds, so the difference may be chance. Versions 9 and 10 fix most faults of round 7 and what the review of the pull request found. They have not been measured on new documents.
+
+Windows 10, Node 24.22.1, Chromium 161, 2026-12-27: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 846 passed, `pnpm test:e2e` 185 passed in one run.
+
+Not proven: Firefox and WebKit with these changes, Safari, phones, screen readers. Not reliable yet: two-column papers with tables and formulas, and scans. On an overloaded computer a page turn can hang for some seconds. M4 fixes that.
+
 ## M2 persistence and import
 
 Books, prepared text, highlights and the reading place stay on the device. See [ADR 0010](adr/0010-stored-books-and-resumable-text.md), [Storage](agents/storage.md) and [Reader](agents/reflow.md).
@@ -67,7 +90,7 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 | PRD IDs | Acceptance scenarios | Milestones | Evidence so far |
 | --- | --- | --- | --- |
 | P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import, duplicates, cancel, recovery, 250 MB and 1,000 pages |
-| P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view, coverage ledger |
+| P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view, coverage ledger, verse, footnotes, chapters. Two blind reviews on new documents |
 | P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. No onboarding |
 | P08, P10 | T04, T06 | M1, M2, M5 | Stored highlights and position, anchored to the original page and the quoted words. No notes or correction |
 | P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, page turn, text settings |
@@ -85,5 +108,5 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. Continue with M3, reconstruction.
-4. Continue reconstruction with the open findings V5 to V10 and T10 to T12 in the [M1 review](agents/m1-review.md).
+3. Continue with M4, the reading modes.
+4. Measure engine version 12 on new documents, above all two-column papers and scans.

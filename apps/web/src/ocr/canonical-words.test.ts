@@ -53,6 +53,16 @@ describe('toCanonicalRuns', () => {
     expect(runs[0]?.fontSize).toBeCloseTo(40 / 1224, 10);
   });
 
+  it('ends a word where the next word of its line starts', () => {
+    const placement = { transform: [1, 0, 0, -1, 0, 1000], viewBox: [0, 0, 1000, 1000] };
+    const runs = toCanonicalRuns([
+      word({ x0: 100, y0: 100, x1: 260, y1: 120 }, 'spot'),
+      word({ x0: 200, y0: 96, x1: 230, y1: 124 }, 'on'),
+      word({ x0: 220, y0: 130, x1: 300, y1: 150 }, 'below'),
+    ], placement);
+    expect(runs.map(({ bbox }) => Math.round(bbox[2] * 1000))).toEqual([200, 230, 300]);
+  });
+
   it('rejects a placement that cannot be inverted', () => {
     expect(() => toCanonicalRuns([], { transform: [0, 0, 0, 0, 0, 0], viewBox })).toThrow();
     expect(() => toCanonicalRuns([], { transform: [1, 0, 0, -1, 0, 0], viewBox: [0, 0, 0, 10] })).toThrow();

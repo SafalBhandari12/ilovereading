@@ -1,10 +1,9 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { abortable } from '../document/abortable';
-import { extractSourcePage } from '../document/extract-page';
+import { readSourcePages } from '../document/load-document';
+import type { RefinePage } from '../document/load-document';
 import type { SourcePage } from '../document/model';
 import { DamageCheck } from '../document/page-damage';
 import { planOcr } from '../ocr/plan-ocr';
-import type { recognizeSourcePage } from '../ocr/recognize-page';
 
 export type PageProgress = {
   done: number;
@@ -26,40 +25,10 @@ export type ReadPage = {
 
 type Opened = { pdf: PDFDocumentProxy; isHeavy: () => boolean };
 
-/** One damaged page must not cost the reader the rest of the book. */
-function unreadablePage(pageIndex: number): SourcePage {
-  return {
-    pageIndex, width: 612, height: 792, runs: [], graphics: [],
-    warnings: ['text-unreadable', 'graphics-unreadable', 'page-damaged'],
-  };
-}
-
-type Step = PageProgress['step'];
-
-async function readPage(
-  { pdf, damage, recognize }: { pdf: PDFDocumentProxy; damage: DamageCheck; recognize: typeof recognizeSourcePage },
-  pageIndex: number, signal: AbortSignal, onStep: (step: Step) => void,
-): Promise<ReadPage> {
-  try {
-    const page = await abortable(pdf.getPage(pageIndex + 1), signal);
-    const extracted = await extractSourcePage(page, signal);
-    for (const warning of await abortable(damage.warningsFor(extracted), signal)) {
-      if (!extracted.warnings.includes(warning)) extracted.warnings.push(warning);
-    }
-    const plan = planOcr(extracted);
-    if (plan.recognize) onStep(plan.reason === 'unread-image' ? 'picture' : 'scan');
-    const read = await recognize(page, extracted, signal);
-    page.cleanup();
-    return { page: read, recognized: plan.recognize, failed: read.warnings.includes('ocr-failed') };
-  } catch {
-    signal.throwIfAborted();
-    return { page: unreadablePage(pageIndex), recognized: false, failed: true };
-  }
-}
-
 /**
- * The only place where a PDF becomes text. Reads the given pages one after another and hands
- * over each one before the next starts, so nothing but the current page is ever at risk.
+ * The only place where a PDF becomes text. The pages are saved one after another in the given order.
+ * While one is recognized and saved, only the drawing of the next one is prepared, so closing the tab
+ * never costs more than the recognition of one page.
  */
 export async function readPages({ open, pages, firstDone, keep, signal, onProgress }: {
   /** Called again when PDF.js holds too much of the file. */
@@ -67,27 +36,60 @@ export async function readPages({ open, pages, firstDone, keep, signal, onProgre
   pages: readonly number[];
   /** How many pages were finished before this run. */
   firstDone: number;
-  /** Returns true when a page is up to date already and need not be read. */
-  keep: { isKept?: (pageIndex: number) => Promise<boolean>; save: (pageIndex: number, read: ReadPage) => Promise<void> };
+  keep: {
+    /** Whether a page is up to date already and need not be read. Asked before the pages in front of it are saved. */
+    isKept?: (pageIndex: number) => Promise<boolean>;
+    /** Takes such a page over when its turn comes. */
+    keepOld?: (pageIndex: number) => Promise<void>;
+    save: (pageIndex: number, read: ReadPage) => Promise<void>;
+  };
   signal: AbortSignal;
   onProgress: (progress: PageProgress) => void;
 }) {
   if (pages.length === 0) return;
-  const { recognizeSourcePage: recognize } = await import('../ocr/recognize-page');
+  const { recognizeSourcePage } = await import('../ocr/recognize-page');
   let opened = await open();
   let damage = new DamageCheck(opened.pdf);
-  const total = firstDone + pages.length;
-  for (const [index, pageIndex] of pages.entries()) {
+  let done = 0;
+  let recognized = false;
+  const report = (step: PageProgress['step']) => {
+    if (done < pages.length) onProgress({ done: firstDone + done, total: firstDone + pages.length, pageIndex: pages[done]!, pageCount: opened.pdf.numPages, step });
+  };
+  const isKept = async (at: number) => await keep.isKept?.(pages[at]!) ?? false;
+
+  /** Pages to read in a row, up to one that is kept or until the file has to be opened again. */
+  async function* nextPages(from: number) {
+    for (let at = from; at < pages.length; at += 1) {
+      if (at > from && (opened.isHeavy() || await isKept(at))) return;
+      yield pages[at]!;
+    }
+  }
+
+  const refine: RefinePage = async (page, source) => {
+    const plan = planOcr(source);
+    if (plan.recognize) report(plan.reason === 'unread-image' ? 'picture' : 'scan');
+    const read = await recognizeSourcePage(page, source, signal);
+    recognized = plan.recognize;
+    return read;
+  };
+
+  while (done < pages.length) {
     signal.throwIfAborted();
-    const report = (step: Step) => onProgress({ done: firstDone + index, total, pageIndex, pageCount: opened.pdf.numPages, step });
     report('reading');
-    if (await keep.isKept?.(pageIndex)) continue;
+    if (await isKept(done)) {
+      await keep.keepOld?.(pages[done]!);
+      done += 1;
+      continue;
+    }
     if (opened.isHeavy()) {
       opened = await open();
       damage = new DamageCheck(opened.pdf);
     }
-    // PDF.js can be too busy to notice a cancelled request, so nothing waits for it.
-    const read = await abortable(readPage({ pdf: opened.pdf, damage, recognize }, pageIndex, signal, report), signal);
-    await keep.save(pageIndex, read);
+    for await (const { page, failed } of readSourcePages(opened.pdf, signal, { refine, damage, indexes: nextPages(done) })) {
+      await keep.save(page.pageIndex, { page, recognized, failed: failed || page.warnings.includes('ocr-failed') });
+      recognized = false;
+      done += 1;
+      report('reading');
+    }
   }
 }

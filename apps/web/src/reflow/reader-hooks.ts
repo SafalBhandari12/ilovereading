@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { RefObject } from 'react';
 import { layoutDocument } from './layout-document';
-import type { BookLayout } from './layout-document';
+import type { BookLayout, FirstPages } from './layout-document';
 import type { OpenBook } from './open-book';
 import { bookGeometry } from './settings';
 import type { ReaderSettings } from './settings';
@@ -72,11 +72,14 @@ export function useStageSize(stage: RefObject<HTMLElement | null>) {
 /** Keeps the previous pages until the new ones are complete, so the book never goes blank. */
 export function useBookLayout(
   book: OpenBook, host: RefObject<HTMLElement | null>, stage: StageSize | null, isShown: boolean, settings: ReaderSettings,
+  start: FirstPages['place'],
 ) {
   const [layout, setLayout] = useState<BookLayout | null>(null);
   const [state, setState] = useState<'ready' | 'slow' | 'error'>('ready');
   const { size, family, leading, layout: choice } = settings;
   const laidOut = useRef('');
+  const latestStart = useRef(start);
+  latestStart.current = start;
 
   useEffect(() => {
     if (!stage || !host.current || !isShown) return;
@@ -95,6 +98,15 @@ export function useBookLayout(
       settings,
       facts: book.facts,
       signal,
+      // A long book shows the pages around the place at once. They have no numbers until all pages are known.
+      first: laidOut.current ? undefined : {
+        place: latestStart.current,
+        show: (first) => {
+          if (signal.aborted) return;
+          setLayout(first);
+          setState('slow');
+        },
+      },
     }).then((next) => {
       if (signal.aborted) return;
       laidOut.current = wanted;

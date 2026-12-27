@@ -105,8 +105,30 @@ function toRows(affected: ReadonlySet<number>, textPages: readonly number[]): Ro
   return rows.map((pages) => ({ pages, where: placeOf(pages), isWholeBook: false }));
 }
 
-/** What a reader has to know before trusting the text of a page. Pages that are shown as pictures speak for themselves. */
-export function pageDoubts({ blocks, coverage }: ReflowDocument): PageDoubt[] {
+/** Up to this many pages, each of them says it. */
+const shortRow = 3;
+/** In a long row it is said again after this many pages, so that nobody reads far without knowing. */
+const repeatAfter = 10;
+
+/** The pages of a row that say it: the first one, the start of each chapter, and more of them where chapters are long. */
+function saidOn({ pages, isWholeBook }: Row, chapterPages: readonly number[]) {
+  if (isWholeBook) return pages.slice(0, 1);
+  if (pages.length <= shortRow) return pages;
+  let last = -Infinity;
+  return pages.filter((page, index) => {
+    const before = pages[index - 1] ?? -1;
+    const startsChapter = chapterPages.some((start) => start > before && start <= page);
+    if (!startsChapter && page - last < repeatAfter) return false;
+    last = page;
+    return true;
+  });
+}
+
+/**
+ * What a reader has to know before trusting the text of a page. Pages that are shown as pictures speak for
+ * themselves. `chapterPages` are the pages on which chapters start.
+ */
+export function pageDoubts({ blocks, coverage }: ReflowDocument, chapterPages: readonly number[] = []): PageDoubt[] {
   const withText = new Set<number>();
   const scanned = new Set<number>();
   for (const { type, origin, sources } of blocks) {
@@ -128,16 +150,19 @@ export function pageDoubts({ blocks, coverage }: ReflowDocument): PageDoubt[] {
   const poorPlaces = new Set(rowsOf(poorScan).map(({ where }) => where));
   const doubts = new Map<number | 'book', PageDoubt & { lastPlace: string }>();
   for (const kind of kinds) {
-    for (const { pages: [pageIndex], where, isWholeBook } of rowsOf(kind)) {
+    for (const row of rowsOf(kind)) {
+      const { where, isWholeBook } = row;
       // A scan that was hard to read is a scan.
-      if (pageIndex === undefined || (kind === scan && poorPlaces.has(where))) continue;
-      const key = isWholeBook ? 'book' : pageIndex;
-      const known = doubts.get(key);
-      const text = known?.lastPlace === where ? kind.also : `${where}, ${kind.first}`;
-      doubts.set(key, {
-        pageIndex: Math.min(pageIndex, known?.pageIndex ?? pageIndex), isWholeBook, lastPlace: where,
-        text: known ? `${known.text} ${text}` : text,
-      });
+      if (kind === scan && poorPlaces.has(where)) continue;
+      for (const pageIndex of saidOn(row, chapterPages)) {
+        const key = isWholeBook ? 'book' : pageIndex;
+        const known = doubts.get(key);
+        const text = known?.lastPlace === where ? kind.also : `${where}, ${kind.first}`;
+        doubts.set(key, {
+          pageIndex: Math.min(pageIndex, known?.pageIndex ?? pageIndex), isWholeBook, lastPlace: where,
+          text: known ? `${known.text} ${text}` : text,
+        });
+      }
     }
   }
   return [...doubts.values()].map(({ pageIndex, isWholeBook, text }) => ({ pageIndex, isWholeBook, text }))

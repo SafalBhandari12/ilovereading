@@ -24,6 +24,8 @@ export type MeasuredBlock = {
   height: number;
   /** UTF-16 length, 0 for regions. */
   length: number;
+  /** Set when the block was measured without the text before this offset. */
+  start?: number;
   keepWithNext: boolean;
   /** Spaced as one unit with the next block, such as a picture with its caption. */
   joinsNext: boolean;
@@ -109,14 +111,15 @@ export function createPaginator(pageHeight: number, line: number) {
   /** `settles` ends the block on a whole line, whatever its own height is. */
   function place(block: WaitingBlock, spaceAbove: number, settles: boolean) {
     const above = isEmpty() ? 0 : spaceAbove;
+    const { start: blockStart = 0 } = block;
     if (page.height + gapOf(block) + above + block.height <= pageHeight + tolerance) {
-      push(block, 0, block.length, block.height, above, settles);
+      push(block, blockStart, block.length, block.height, above, settles);
       return;
     }
     const lines = block.lines?.() ?? [];
     if (lines.length < 2) {
       if (!hasNoText()) finishPage();
-      push(block, 0, block.length, block.height, 0, settles);
+      push(block, blockStart, block.length, block.height, 0, settles);
       return;
     }
 
@@ -135,7 +138,7 @@ export function createPaginator(pageHeight: number, line: number) {
       }
       // A page shorter than one line still has to make progress.
       next = Math.max(next, first + 1);
-      const start = first === 0 ? 0 : block.offsetAtLine(first);
+      const start = first === 0 ? blockStart : block.offsetAtLine(first);
       const end = next === lines.length ? block.length : block.offsetAtLine(next);
       push(block, start, end, lines[next - 1]! - top, lead, settles);
       first = next;
@@ -330,8 +333,11 @@ export function splitByHighlights(
   }));
 }
 
-export function splitByStyles(text: string, start: number, end: number, styles: readonly InlineStyle[]) {
-  return cutsBetween(start, end, styles).map(({ from, to }) => ({
+/** `others` are further ranges that no piece may cover only in part. */
+export function splitByStyles(
+  text: string, start: number, end: number, styles: readonly InlineStyle[], others: readonly { start: number; end: number }[] = [],
+) {
+  return cutsBetween(start, end, [...styles, ...others]).map(({ from, to }) => ({
     text: text.slice(from, to),
     start: from,
     kinds: [...new Set(styles.filter((style) => style.start <= from && style.end >= to).map(({ kind }) => kind))],

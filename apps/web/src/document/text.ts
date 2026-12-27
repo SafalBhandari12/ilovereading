@@ -17,6 +17,15 @@ export const hasPersianLetters = (text: string) => /[\u067E\u0686\u0698\u06A9\u0
 export const toArabicLetters = (text: string) => text
   .replace(/[\uFBA6-\uFBAD\u06BE\u06C1]/g, '\u0647').replace(/[\uFBFC-\uFBFF\u06CC]/g, '\u064A');
 
+/** Bullets, ticks and arrows of the symbol fonts that word processors come with, by their private codes. */
+const officeSigns: Record<string, string> = {
+  '\uF06C': '●', '\uF06E': '■', '\uF0A7': '▪', '\uF0A8': '□', '\uF0D8': '▸', '\uF0DF': '←', '\uF0E0': '→', '\uF0E8': '→', '\uF0FC': '✓',
+};
+
+/** The same codes mean other things in other fonts. */
+export const readOfficeSigns = (text: string, fontName: string | undefined) => /wingdings|opensymbol/i.test(fontName ?? '')
+  ? text.replace(/[\uF000-\uF0FF]/g, (sign) => officeSigns[sign] ?? sign).replace(/^[●■▪□▸✓]$/, '$& ') : text;
+
 /** Same words, plain characters: ligatures expanded, invisible characters gone, one space between words. */
 export function normalizeText(text: string) {
   return text
@@ -37,6 +46,12 @@ export function normalizeText(text: string) {
 
 /** Characters the font could not name, shown as a replacement mark or a private symbol. */
 export const hasUnknownCharacters = (text: string) => /\uFFFD|\p{Co}/u.test(text);
+/** Signs without a name that stand apart from the words, so that a picture of them can take their place. */
+export const isUnnamed = (text: string) => /^[\s\uFFFD]*\uFFFD[\s\uFFFD]*$/.test(text);
+/** The number of a formula at the margin, as in "(17)" or "(A.3)". */
+export const isFormulaNumber = (text: string) => /^\(\p{L}?\.?\d{1,3}(?:\.\d+)*[a-z]?\)$/u.test(text);
+/** One sign that a font keeps under a code of its own. */
+export const isPrivateSign = (text: string) => /^\s*\p{Co}\s*$/u.test(text);
 
 /**
  * Fonts whose signs carry the names of letters and fractions that stand at the same place in an
@@ -55,6 +70,33 @@ export function findMisnamedFonts(runs: Iterable<{ text: string; fontName?: stri
   return new Set([...fonts].flatMap(([name, { signs, odd, hasWords }]) => !hasWords && odd >= 3 && odd >= signs * 0.5 ? [name] : []));
 }
 
+/**
+ * Fonts that hold one figure and nothing else, which stands before a number every time. That is a
+ * sign such as plus-minus under the code of a figure, and read as the figure it would falsify the number.
+ */
+export function findFontsOfOneSign(runs: Iterable<{ text: string; fontName?: string }>) {
+  const written = [...runs].filter(({ text }) => text.trim());
+  const fonts = new Map<string, { figure: string; count: number; isSign: boolean }>();
+  for (const [index, { text, fontName }] of written.entries()) {
+    if (!fontName) continue;
+    const figure = text.trim();
+    const font = fonts.get(fontName) ?? { figure, count: 0, isSign: true };
+    fonts.set(fontName, font);
+    const next = written[index + 1];
+    font.count += 1;
+    font.isSign &&= /^\d$/.test(figure) && figure === font.figure && next !== undefined && next.fontName !== fontName && /^\s*[.(]?\d/.test(next.text);
+  }
+  return [...fonts].flatMap(([name, { count, isSign }]) => isSign && count >= 3 ? [name] : []);
+}
+
+const signsByWrongName: Record<string, string> = { '¼': '=', þ: '+', ð: '(', Þ: ')', '½': '[' };
+
+/** What the signs of such a font mean in every file that was seen. Good enough to be copied, while the reader sees their picture. */
+export function readMisnamed(text: string) {
+  const signs = Array.from(text.replace(/\s/g, ''), (sign) => signsByWrongName[sign] ?? (/[\d.,/]/.test(sign) ? sign : null));
+  return signs.every((sign) => sign !== null) ? signs.join('') : '';
+}
+
 /** Letters of these scripts are drawn in another order or shape than they are written, and fonts often mix them up. */
 export const hasFragileScript = (text: string) =>
   /[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}\p{Script=Khmer}\p{Script=Myanmar}\p{Script=Tibetan}]/u.test(text);
@@ -63,7 +105,22 @@ const endsWithoutSpace = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\
 const startsWithoutSpace = /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}\u3000-\u303F\u30FC\uFF00-\uFF65]/u;
 
 /** Scripts written without spaces between words, so a line break adds none. */
-export const joinsWithoutSpace = (before: string, after: string) => endsWithoutSpace.test(before) && startsWithoutSpace.test(after);
+export const joinsWithoutSpace = (before: string, after: string) => startsWithoutSpace.test(after) && endsWithoutSpace.test(before);
+
+/**
+ * Whether a web address was broken at the end of the line. The next line has to look like a part of
+ * an address too, because a whole address can also stand at the end of a line.
+ */
+export function goesOnAsAddress(before: string, after: string) {
+  const address = /(?:https?:\/\/|www\.)\S*$/i.exec(before.trimEnd())?.[0];
+  const next = /^[\p{L}\p{N}/?&=_#%~.]\S*/u.exec(after)?.[0];
+  if (!address || !next) return false;
+  if (/(?:\/\/|[-?&=_#%])$/.test(address) || /^[/?&=_#%]/.test(next)) return true;
+  const isPart = /[\p{L}\p{N}][/?&=_.][\p{L}\p{N}]|\p{L}\/|[/?&=_]/u.test(next);
+  if (address.endsWith('/')) return isPart;
+  const isHost = !/[^/:]\//.test(address);
+  return address.endsWith('.') && isPart && (/^\p{N}/u.test(next) || (isHost && /^\p{Ll}/u.test(next)));
+}
 
 /** Joins lines of text for comparison and headings. */
 export const joinLines = (lines: readonly string[]) =>
@@ -84,6 +141,7 @@ export function isMonospaced({ segments }: { segments: readonly { pieces: readon
 
 export function isRightToLeft(text: string) {
   const rtl = text.match(/[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFE]/g)?.length ?? 0;
+  if (rtl === 0) return false;
   const ltr = text.match(/[A-Za-z\u00C0-\u024F\u0370-\u052F]/g)?.length ?? 0;
   return rtl > ltr;
 }
@@ -115,7 +173,8 @@ export function joinsHangul(before: string, after: string, { words }: Vocabulary
   return words.has((head + tail).toLowerCase());
 }
 
-export const endsSentence = (text: string) => /[.!?:;…。！？؟]["'”’)\]]*$/.test(text);
+/** Quotations close with ” in English, with “ or « in German, with ” or « in Danish and with » in French, there behind a space. */
+export const endsSentence = (text: string) => /[.!?:;…。！？؟]\s?["'“”‘’«»‹›)\]]*$/.test(text);
 
 const commonWords = new Set((
   'a about above across after again against air all alone along already also always among an and another any anybody anyone ' +
@@ -251,6 +310,14 @@ export function isWholeWord(capital: string, next: string, { words }: Vocabulary
 
 export type TextBuilder = { text: string; sources: SourceSpan[] };
 
+/** Ends a line whose end carries meaning. The break belongs to the span before it, like a space. */
+export function breakLine(builder: TextBuilder) {
+  const last = builder.sources.at(-1);
+  if (!last) return;
+  builder.text += '\n';
+  last.end = builder.text.length;
+}
+
 /** Adds text and keeps the spans gap-free: a joining space belongs to the span before it. */
 export function appendText(
   builder: TextBuilder,
@@ -262,7 +329,7 @@ export function appendText(
   let addition = text;
   if (last && (separator || /^\s/.test(text))) {
     addition = text.trimStart();
-    if (addition && !builder.text.endsWith(' ')) {
+    if (addition && !/\s/.test(builder.text.at(-1) ?? '')) {
       builder.text += ' ';
       last.end += 1;
     }

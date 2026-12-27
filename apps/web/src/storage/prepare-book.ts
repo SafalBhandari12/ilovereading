@@ -8,6 +8,7 @@ import type { StoredPdf } from './open-stored-pdf';
 import { readPages } from './read-pages';
 import type { PageProgress, ReadPage } from './read-pages';
 import { abortable } from '../document/abortable';
+import { readOutline } from '../document/chapters';
 
 export type PrepareOptions = {
   signal: AbortSignal;
@@ -48,6 +49,9 @@ async function preparePages(bookId: string, { signal, password, retry, onProgres
     const { nextPage, savedPages, failedPages } = (await beginText(bookId, fileId, numPages, password !== undefined)).text;
     // Another tab may have read the first part.
     hasChanged = nextPage > 0 && nextPage < numPages;
+    // The table of contents of the file is stored with the first page.
+    const outline = nextPage === 0 ? readOutline(first.pdf, signal) : null;
+    outline?.catch(() => undefined);
     let isFirst = true;
     await readPages({
       open: async () => {
@@ -61,15 +65,19 @@ async function preparePages(bookId: string, { signal, password, retry, onProgres
         async isKept(pageIndex) {
           if (pageIndex < nextPage || pageIndex >= savedPages) return false;
           const old = await getPage(bookId, pageIndex);
-          if (!old || old.failed || !isCurrent(old)) return false;
-          await savePage(old, fileId);
-          return true;
+          return old !== undefined && !old.failed && isCurrent(old);
+        },
+        async keepOld(pageIndex) {
+          const old = await getPage(bookId, pageIndex);
+          if (!old) throw new StorageError('io');
+          await savePage(pageIndex === 0 ? { ...old, outline: await outline ?? [] } : old, fileId);
         },
         async save(pageIndex, read) {
           // An unreadable store is not an unreadable page.
           if (readError) throw readError;
           const old = pageIndex < savedPages ? await getPage(bookId, pageIndex) : undefined;
-          await savePage(savedPage(bookId, read, old), fileId);
+          const saved = savedPage(bookId, read, old);
+          await savePage(pageIndex === 0 ? { ...saved, outline: await outline ?? old?.outline ?? [] } : saved, fileId);
           hasChanged = true;
         },
       },
@@ -90,17 +98,24 @@ async function preparePages(bookId: string, { signal, password, retry, onProgres
 
 /**
  * Reads the pages of a stored book that have no result yet, or one of an older version, and
- * saves each of them at once. Resolves to whether any page
- * changed, also when another tab did it in the meantime. Aborting keeps every finished page.
+ * saves each of them at once. Resolves to whether any page changed, also when another tab did it in the
+ * meantime. Aborting keeps every finished page.
  */
 export async function prepareBook(bookId: string, options: PrepareOptions): Promise<boolean> {
   let hasChanged = false;
+  // The browser can keep a closed tab for many seconds, and another one waits for its lock.
+  const leaving = new AbortController();
+  const leave = ({ persisted }: PageTransitionEvent) => { if (!persisted) leaving.abort(); };
+  window.addEventListener('pagehide', leave);
+  const signal = AbortSignal.any([options.signal, leaving.signal]);
   try {
-    await whenFree(processingLock(bookId), options.signal, options.onWaiting, async () => {
-      hasChanged = await preparePages(bookId, options);
+    await whenFree(processingLock(bookId), signal, options.onWaiting, async () => {
+      hasChanged = await preparePages(bookId, { ...options, signal });
     });
   } catch (error) {
     throw toStorageError(error);
+  } finally {
+    window.removeEventListener('pagehide', leave);
   }
   return hasChanged;
 }

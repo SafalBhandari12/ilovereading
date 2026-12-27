@@ -160,6 +160,41 @@ export class LineMarks {
     }
   }
 
+  /**
+   * Writes an underscore that is drawn as a short line on the baseline, as TeX does, into the name it
+   * stands in. An underline lies lower and has its words above it.
+   */
+  underscore(vectors: readonly Shape[]) {
+    const rules = vectors.map((shape) => ({ shape, ...toExtent(shape.box, this.#direction) })).filter(({ low, high }) => high - low <= 1.5);
+    for (const { shape, ...rule } of rules) {
+      const [level, length] = [(rule.low + rule.high) / 2, rule.to - rule.from];
+      if (this.#used.has(shape) || length < 1 || length > largestMark) continue;
+      const line = this.#glyphs.filter(({ low, size, visible }) => visible && Math.abs(level - low) < size * 0.08 && length > size * 0.2 && length < size * 0.8);
+      const before = line.find(({ to, size }) => rule.from - to > -size * 0.05 && rule.from - to < size * 0.2);
+      const after = line.find(({ from, size }) => from - rule.to > -size * 0.05 && from - rule.to < size * 0.2);
+      const isUnderline = line.some((glyph) => middle(glyph) > rule.from && middle(glyph) < rule.to) ||
+        rules.some((other) => other.shape !== shape && Math.abs((other.low + other.high) / 2 - level) < 0.5 && other.from < rule.to + 0.5 && other.to > rule.from - 0.5);
+      if (!before || !after || isUnderline || !/[\p{L}\p{N}]$/u.test(before.text) || !/^[\p{L}\p{N}]/u.test(after.text)) continue;
+      this.#used.add(shape);
+      const owner = this.#runs.find((run) => this.#glyphsOf(run)?.includes(before));
+      const own = owner && this.#glyphsOf(owner);
+      if (!owner || !own) {
+        this.uncertain = true;
+        continue;
+      }
+      const { text } = owner.run;
+      const letters = own.slice(0, own.indexOf(before) + 1).reduce((total, glyph) => total + glyph.text.length, 0);
+      let [at, seen] = [0, 0];
+      while (seen < letters && at < text.length) seen += unspaced(text[at++]!).length;
+      const added = this.#extentOf({
+        ...owner.run, text: `${text.slice(0, at)}_${text.slice(at).trimStart()}`,
+        bbox: this.#toCanonical({ ...owner, to: Math.max(owner.to, after.from) }),
+      });
+      this.#runs = this.#runs.map((run) => run === owner ? added : run);
+      this.#glyphs.push({ ...before, from: rule.from, to: rule.to, text: '_' });
+    }
+  }
+
   /** Whether the line of a glyph goes on right outside the bar. A numerator is no longer than its bar. */
   #goesOnBeside({ low, size }: PlacedGlyph, { from, to }: Extent) {
     return this.#glyphs.some((other) => other.visible && Math.abs(other.low - low) < size * 0.05 && Math.abs(other.size - size) < size * 0.1 &&
