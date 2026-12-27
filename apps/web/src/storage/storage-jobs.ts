@@ -1,4 +1,5 @@
 import { StorageError } from './errors';
+import { libraryDatabase } from './library-db';
 import type { ImportOutcome, ImportProgress } from './import-file';
 import type { StorageJob, StorageReply, StorageRequest } from './import-worker';
 import { opfsReachable } from './stores';
@@ -31,6 +32,9 @@ function runJob(job: StorageJob, { signal, onProgress }: Options): Promise<Finis
 }
 
 export async function importPdf(file: File, options: Options): Promise<ImportOutcome> {
+  // Private files and locks exist only on secure origins. Asking first gives a clear reason.
+  if (!window.isSecureContext) throw new StorageError('unavailable');
+  await libraryDatabase();
   const prefer = await opfsReachable() ? 'opfs' : 'indexeddb';
   const reply = await runJob({ type: 'import', file, prefer }, options);
   if (reply.type !== 'imported') throw new StorageError('io');

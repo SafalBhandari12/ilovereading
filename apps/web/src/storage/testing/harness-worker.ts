@@ -2,7 +2,7 @@
 import type { StoreKind } from '../file-store';
 import { finishImport, hashChunks } from '../import-file';
 import { findBookByHash, putImport } from '../journal';
-import type { VerifiedImport } from '../journal';
+import type { VerifiedImport } from '../library-db';
 import { newId } from '../logical-id';
 import { opfsWritable } from '../opfs-store';
 import { deleteBook } from '../recover';

@@ -47,7 +47,8 @@
   scroll-margin-block-start: .5rem;
 }
 
-.reflow-reader {
+.reflow-reader,
+.reflow-original {
   position: relative;
   display: grid;
   /* At high zoom the window has room for a line or two. Then the reader is higher than the window, and the page scrolls. */
@@ -57,6 +58,67 @@
   border-radius: var(--radius);
   background: var(--surface-raised);
   overflow: clip;
+}
+
+.reflow-original {
+  display: flex;
+  flex-direction: column;
+  margin-block: 0;
+}
+
+.reflow-original > .reflow-strip {
+  margin: 0;
+  padding: .5rem .75rem;
+  border-block-end: 1px solid var(--line);
+}
+
+/* What is going on with the open book, above its pages. */
+.reflow-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  margin-block: 0 .75rem;
+}
+
+.reflow-strip p {
+  margin: 0;
+}
+
+.reflow-strip progress {
+  flex: 1 1 10rem;
+  min-inline-size: 0;
+  max-inline-size: 24rem;
+}
+
+.reflow-password {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  max-inline-size: 34rem;
+  margin-block-start: 1.5rem;
+}
+
+/* These name files, and a file name can be one long word. The book itself must not inherit this. */
+.reflow-view > p,
+.reflow-strip,
+.reflow-password {
+  overflow-wrap: anywhere;
+}
+
+.reflow-password > :is(h3, p) {
+  margin: 0;
+}
+
+.reflow-password input {
+  box-sizing: border-box;
+  inline-size: min(20rem, 100%);
+  min-block-size: 2.75rem;
+  padding-inline: .75rem;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
 }
 
 /* The lab's own page padding would cost a phone a fifth of its width. */
@@ -82,10 +144,23 @@
     display: none;
   }
 
-  .reflow-reader {
+  .reflow-strip {
+    padding-inline: clamp(1rem, 5vw, 3rem);
+  }
+
+  .reflow-reader,
+  .reflow-original {
     min-block-size: 100svh;
     border-inline: 0;
     border-radius: 0;
+  }
+
+  .reflow-original .reflow-footer {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .reflow-original-place {
+    grid-area: 1 / 1 / auto / -1;
   }
 }
 
@@ -992,48 +1067,42 @@
   border-radius: 0;
 }
 
-/* Original page */
+/* Original pages */
 
-.reflow-source {
-  box-sizing: border-box;
-  inline-size: min(64rem, 100vw - 1rem);
-  max-inline-size: none;
-  block-size: calc(100dvh - 1rem);
-  max-block-size: none;
-  margin: auto;
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  color: var(--text);
+.reflow-original .reflow-footer {
+  padding-block-end: .5rem;
 }
 
-.reflow-source[open] {
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
-}
-
-.reflow-source::backdrop {
-  background: rgb(0 0 0 / .5);
-}
-
-.reflow-source-bar {
+.reflow-original-place,
+.reflow-original-place form,
+.reflow-original-place label {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  justify-content: space-between;
-  gap: .5rem 1rem;
-  padding: .5rem .75rem;
-  border-block-end: 1px solid var(--line);
+  justify-content: center;
+  gap: .25rem .5rem;
 }
 
-.reflow-source-bar h4 {
+.reflow-original-place {
+  column-gap: 1.5rem;
+}
+
+.reflow-original-place p {
   margin: 0;
-  font-size: 1rem;
+}
+
+.reflow-original-place input {
+  inline-size: 5rem;
 }
 
 .reflow-source-scroll {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  min-block-size: 16rem;
   padding: 1rem;
+  /* The page scrolls inside this area and must not decide how high it is. */
+  contain: size;
+  background: var(--surface);
   overflow: auto;
 }
 
@@ -1107,7 +1176,8 @@
 
 /* A phone on its side. */
 @media (max-height: 30rem) {
-  .reflow-reader {
+  .reflow-reader,
+  .reflow-original {
     min-block-size: 100svh;
   }
 

@@ -1,11 +1,9 @@
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
+import { fixture, openEmptyReader, originalStatus, pageStatus, showBook, stage } from './reader-page';
 import { writePdf } from './reflow-pdf';
 
 const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
-const stage = (page: Page) => page.getByRole('group', { name: 'Book text' });
-const pageStatus = (page: Page) => page.locator('.reflow-progress').getByRole('status');
 const notes = (page: Page) => shownPages(page).getByRole('note', { name: 'Notice from the reader, not part of the book' });
 
 type SourcePage = { foreign?: true; unknown?: true; heading?: true; runsOn?: true; short?: true };
@@ -47,9 +45,9 @@ function doubtfulPdf(pages: readonly SourcePage[], lines: number) {
 }
 
 async function open(page: Page, pages: readonly SourcePage[], lines = 40) {
-  await page.goto('about:blank');
-  await page.goto('/app#reader');
+  await openEmptyReader(page);
   await page.getByLabel('Open a PDF').setInputFiles(doubtfulPdf(pages, lines));
+  await showBook(page);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
 
@@ -106,7 +104,7 @@ test.describe('notices about text that may be wrong', () => {
     expect(text.y).toBeGreaterThanOrEqual(note.y + note.height - 1);
     expect(text.y - note.y - note.height).toBeLessThan(30);
     await notes(page).getByRole('button', { name: 'View original page 2' }).click();
-    await expect(page.getByRole('dialog', { name: 'Original page 2 of 8' })).toBeVisible();
+    await expect(originalStatus(page)).toHaveText('Original page 2 of 8');
   });
 
   test('are said once at the start when they go for the whole book', async ({ page }) => {
@@ -181,9 +179,9 @@ test.describe('notices about text that may be wrong', () => {
     for (const name of ['damaged.pdf', 'annotations.pdf']) {
       for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }, { width: 330, height: 420 }]) {
         await page.setViewportSize(viewport);
-        await page.goto('about:blank');
-        await page.goto('/app#reader');
-        await page.getByLabel('Open a PDF').setInputFiles(fileURLToPath(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url)));
+        await openEmptyReader(page);
+        await page.getByLabel('Open a PDF').setInputFiles(fixture(name));
+        await showBook(page);
         await expect(pageStatus(page)).toContainText(/Pages? 1/);
         for (const larger of [0, 1, 1, 1, 2]) {
           if (larger) await setText(page, larger);

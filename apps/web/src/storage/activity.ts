@@ -1,36 +1,29 @@
 import { displayName } from '../file-name';
-import { explain, StorageError, toStorageError } from './errors';
+import { announce, onRemoteChange } from './changes';
+import { explain, toStorageError } from './errors';
+import type { StorageErrorCode } from './errors';
 import type { ImportProgress } from './import-file';
-import type { StoredBook } from './journal';
-import { countPages } from './open-stored-pdf';
-import { processBook } from './process-pages';
+import type { StoredBook } from './library-db';
+import { askToKeepFiles } from './persistence';
 import { deleteBook } from './recover';
 import { checkStoredBook, importPdf } from './storage-jobs';
 
 export type Message = {
   tone: 'info' | 'error';
   text: string;
-  /** Set when the message belongs in the row of one stored file. */
+  /** Set when the message belongs in the row of one stored book. */
   bookId?: string;
 };
 export type Activity = {
   copying: { name: string; purpose: 'import' | 'check'; progress: ImportProgress | null; cancelling: boolean } | null;
-  /** Books whose pages are being counted. Counting never holds up an import. */
-  counting: ReadonlySet<string>;
-  processing: { bookId: string; done: number; total: number | null } | null;
   message: Message | null;
   /** Changes whenever the stored library changed, in this tab or another one. */
   revision: number;
 };
 
 // Work outlives the panel, so switching views does not cancel an import.
-let activity: Activity = {
-  copying: null, counting: new Set(), processing: null, message: null, revision: 0,
-};
+let activity: Activity = { copying: null, message: null, revision: 0 };
 let copyController: AbortController | undefined;
-const counters = new Map<string, AbortController>();
-let processController: AbortController | undefined;
-let processRun: Promise<void> | undefined;
 const listeners = new Set<() => void>();
 
 function update(change: Partial<Activity>) {
@@ -38,12 +31,11 @@ function update(change: Partial<Activity>) {
   for (const listener of listeners) listener();
 }
 
-const channel = 'BroadcastChannel' in globalThis ? new BroadcastChannel('reader-storage') : null;
-channel?.addEventListener('message', () => update({ revision: activity.revision + 1 }));
+onRemoteChange(({ kind }) => { if (kind === 'library') update({ revision: activity.revision + 1 }); });
 
 export function libraryChanged(change: Partial<Activity> = {}) {
   update({ ...change, revision: activity.revision + 1 });
-  channel?.postMessage('changed');
+  announce({ kind: 'library' });
 }
 
 export const getActivity = () => activity;
@@ -55,23 +47,24 @@ export function subscribe(listener: () => void) {
 
 export const showMessage = (message: Message | null) => update({ message });
 
-function failure(error: unknown, name: string, bookId?: string): Message {
-  return { tone: 'error', text: explain(toStorageError(error).code, displayName(name)), ...(bookId && { bookId }) };
-}
+const failure = (code: StorageErrorCode, name: string, bookId?: string): Message => (
+  { tone: 'error', text: explain(code, displayName(name)), ...(bookId && { bookId }) }
+);
 
 const outcomeText = {
   added: (name: string) => `Added ${name}.`,
   duplicate: (name: string) => `This PDF is already stored as ${name}. Nothing was added.`,
-  repaired: (name: string) => `Repaired the stored copy of ${name}.`,
+  repaired: (name: string) => `Repaired the stored copy of ${name}. Its text is read again.`,
 };
 
 type CopyOptions = { signal: AbortSignal; onProgress: (progress: ImportProgress) => void };
+export type Failure = { failed: StorageErrorCode };
 
-/** Runs one copy or check at a time. Resolves to undefined when it did not finish. */
+/** Runs one copy or check at a time. */
 async function copy<T>(purpose: 'import' | 'check', { name, bookId }: { name: string; bookId?: string }, run: (
   options: CopyOptions,
-) => Promise<{ value: T; message: Message }>): Promise<T | undefined> {
-  if (activity.copying) return undefined;
+) => Promise<{ value: T; message: Message }>): Promise<T | Failure> {
+  if (activity.copying) return { failed: 'cancelled' };
   copyController = new AbortController();
   update({ copying: { name, purpose, progress: null, cancelling: false }, message: null });
   try {
@@ -84,25 +77,22 @@ async function copy<T>(purpose: 'import' | 'check', { name, bookId }: { name: st
     libraryChanged({ copying: null, message });
     return value;
   } catch (error) {
-    const stopped = error instanceof StorageError && error.code === 'cancelled';
+    const { code } = toStorageError(error);
     const stoppedText = purpose === 'import' ? `Cancelled. ${displayName(name)} was not added.` : 'Check cancelled.';
     libraryChanged({
-      copying: null, message: stopped ? { tone: 'info', text: stoppedText } : failure(error, name, bookId),
+      copying: null, message: code === 'cancelled' ? { tone: 'info', text: stoppedText } : failure(code, name, bookId),
     });
-    return undefined;
+    return { failed: code };
   }
 }
 
-export async function startImport(file: File) {
-  const book = await copy('import', file, async (options) => {
-    const { outcome, book, removedText } = await importPdf(file, options);
-    // A count of the replaced copy would end with the wrong answer.
-    if (outcome === 'repaired') stopCounting(book.id);
-    const extractAgain = removedText ? ' The text saved from the damaged copy was removed. Extract it again.' : '';
-    return { value: book, message: { tone: 'info', text: outcomeText[outcome](displayName(book.name)) + extractAgain } };
+/** Stores a PDF, or finds the stored book of the same file. */
+export function startImport(file: File): Promise<StoredBook | Failure> {
+  return copy('import', file, async (options) => {
+    const { outcome, book } = await importPdf(file, options);
+    if (outcome === 'added') await askToKeepFiles();
+    return { value: book, message: { tone: 'info', text: outcomeText[outcome](displayName(book.name)) } };
   });
-  // The original is kept even when it cannot be opened yet. Adding it again tries once more.
-  if (book && book.pageCount === null) await startCounting(book);
 }
 
 export async function startCheck({ id, name }: StoredBook) {
@@ -112,36 +102,9 @@ export async function startCheck({ id, name }: StoredBook) {
       value: intact,
       message: intact
         ? { tone: 'info', text: `${displayName(name)} matches the original.` }
-        : failure(new StorageError('damaged'), name, id),
+        : failure('damaged', name, id),
     };
   });
-}
-
-function countersChanged() {
-  update({ counting: new Set(counters.keys()) });
-}
-
-export async function startCounting({ id, name }: StoredBook) {
-  if (counters.has(id)) return;
-  const controller = new AbortController();
-  counters.set(id, controller);
-  countersChanged();
-  let message: Message | undefined;
-  try {
-    await countPages(id, controller.signal);
-  } catch (error) {
-    if (!controller.signal.aborted) message = failure(error, name, id);
-  }
-  // A cancelled count has already made room for a new one.
-  if (counters.get(id) === controller) counters.delete(id);
-  countersChanged();
-  libraryChanged(message && { message });
-}
-
-export function stopCounting(bookId: string) {
-  counters.get(bookId)?.abort();
-  counters.delete(bookId);
-  countersChanged();
 }
 
 export function cancelCopy() {
@@ -149,34 +112,11 @@ export function cancelCopy() {
   copyController?.abort();
 }
 
-export function startProcessing(book: StoredBook) {
-  if (activity.processing) return;
-  // Extraction counts the pages itself.
-  stopCounting(book.id);
-  const controller = new AbortController();
-  processController = controller;
-  update({ processing: { bookId: book.id, done: book.processedPages, total: book.pageCount }, message: null });
-  processRun = processBook(book.id, {
-    signal: controller.signal,
-    onProgress: (done, total) => update({ processing: { bookId: book.id, done, total } }),
-  }).then(
-    () => controller.signal.aborted ? null : { tone: 'info' as const, text: `Saved the text of ${displayName(book.name)}.` },
-    (error: unknown) => failure(error, book.name, book.id),
-  ).then((message) => libraryChanged({ processing: null, ...(message && { message }) }));
-}
-
-export async function pauseProcessing() {
-  processController?.abort();
-  await processRun;
-}
-
 export async function removeBook(book: StoredBook) {
-  stopCounting(book.id);
-  if (activity.processing?.bookId === book.id) await pauseProcessing();
   try {
     await deleteBook(book);
     libraryChanged({ message: { tone: 'info', text: `Deleted ${displayName(book.name)}.` } });
   } catch (error) {
-    libraryChanged({ message: failure(error, book.name, book.id) });
+    libraryChanged({ message: failure(toStorageError(error).code, book.name, book.id) });
   }
 }

@@ -1,4 +1,4 @@
-// Measures the Storage panel with the files from large-pdf.mjs in a real browser.
+// Measures how the reader stores, shows and prepares the files from large-pdf.mjs in a real browser.
 // Usage: node scripts/large-pdf-measure.mjs <app origin> [chromium|firefox|webkit] [preset ...]
 // Chromium also reports process memory (Windows and Linux). Numbers are for this machine only.
 import { spawn } from 'node:child_process';
@@ -19,7 +19,7 @@ if (!origin || !['chromium', 'firefox', 'webkit'].includes(browserName)) {
   throw new Error('Usage: node scripts/large-pdf-measure.mjs <app origin> [chromium|firefox|webkit] [preset ...]');
 }
 const names = requested.length > 0 ? requested : Object.keys(presets);
-const patience = { timeout: 600_000 };
+const patience = { timeout: 1_800_000 };
 const mebibytes = (bytes) => Math.round(bytes / 1024 / 1024);
 const rounded = (ms) => Math.round(ms);
 const median = (values) => [...values].sort((a, b) => a - b)[Math.floor(values.length / 2)];
@@ -67,9 +67,9 @@ async function measure(name) {
   const page = context.pages()[0] ?? await context.newPage();
   let memory;
   try {
-    await page.goto('/app#storage');
-    const input = page.getByLabel('Add a PDF');
-    await page.locator('input[type=file]:enabled').waitFor();
+    await page.goto('/app#reader');
+    const input = page.getByLabel('Open a PDF');
+    await page.getByRole('heading', { name: 'Storage on this device' }).waitFor();
     const session = browserName === 'chromium' ? await context.newCDPSession(page) : undefined;
     if (session) memory = await watchProcess(await rendererPid(context.browser()));
     const result = { file: name, browser: `${browserName} ${context.browser()?.version() ?? ''}` };
@@ -93,47 +93,54 @@ async function measure(name) {
     await stage('idle', async () => ({}));
     await stage('import', async () => {
       await input.setInputFiles(path);
-      // The copy is verified at this point. PDF.js then opens it to count the pages.
-      await page.locator('progress[aria-label="Check progress"]').evaluate((progress) => new Promise((resolve) => {
-        const timer = globalThis.setInterval(() => {
-          if (progress.value < progress.max) return;
-          globalThis.clearInterval(timer);
-          resolve();
-        }, 5);
-      }), undefined, patience);
-      const peakWhileCopying = memory?.read().peak;
       await page.getByRole('status').filter({ hasText: `Added ${name}.pdf.` }).waitFor(patience);
       const timings = await page.evaluate(() => Object.fromEntries(
         globalThis.performance.getEntriesByType('measure').map((entry) => [entry.name, Math.round(entry.duration)]),
       ));
-      return { ...timings, ...(peakWhileCopying && { peakWhileCopying }) };
+      return timings;
     });
 
-    const image = (number) => page.getByRole('img', {
-      name: `Page ${number.toLocaleString('en')} of ${pageCount.toLocaleString('en')}`, exact: true,
-    });
+    const drawn = (number) => page.locator(`canvas[data-drawn][aria-label="Original page ${number}"]`);
+    const prepared = performance.now();
     await stage('firstPage', async () => {
-      await page.getByRole('button', { name: 'Open', exact: true }).click();
-      await image(1).waitFor(patience);
+      await drawn(1).waitFor(patience);
       return {};
     });
-    await stage('jumps', async () => {
+    // The text is prepared in the background meanwhile, as it is for a reader.
+    await stage('jumpsWhilePreparing', async () => {
       const times = [];
       for (let jump = 1; jump <= 20; jump += 1) {
         const number = 1 + ((jump * 617) % pageCount);
         await page.getByRole('spinbutton', { name: 'Page' }).fill(String(number));
         const started = performance.now();
         await page.getByRole('button', { name: 'Go', exact: true }).click();
-        await image(number).waitFor(patience);
+        await drawn(number).waitFor(patience);
         times.push(performance.now() - started);
       }
       return { medianMs: rounded(median(times)), slowestMs: rounded(Math.max(...times)) };
     });
-    await page.getByRole('button', { name: 'Close file' }).click();
-    await stage('extractText', async () => {
-      await page.getByRole('button', { name: 'Extract text' }).click();
-      await page.getByText(`Text saved for all ${pageCount.toLocaleString('en')} pages.`).waitFor(patience);
-      return {};
+    await stage('restOfText', async () => {
+      await page.getByRole('button', { name: 'Read as a book' }).waitFor(patience);
+      return { sinceImportMs: rounded(performance.now() - prepared) };
+    });
+    await stage('reopen', async () => {
+      await page.getByRole('button', { name: 'Read as a book' }).click();
+      await page.locator('.reflow-progress [role=status]').filter({ hasText: 'PDF page' }).waitFor(patience);
+      await page.addInitScript(() => {
+        const tasks = [];
+        globalThis.longTasks = tasks;
+        try {
+          new globalThis.PerformanceObserver((list) => tasks.push(...list.getEntries().map(({ duration }) => Math.round(duration)))).observe({ type: 'longtask' });
+        } catch {
+          // Only Chromium reports long tasks.
+        }
+      });
+      const started = performance.now();
+      await page.reload();
+      await page.getByRole('group', { name: 'Book text' }).waitFor(patience);
+      const shownMs = rounded(performance.now() - started);
+      await page.locator('.reflow-progress [role=status]').filter({ hasText: 'PDF page' }).waitFor(patience);
+      return { shownMs, longTasksMs: await page.evaluate(() => globalThis.longTasks.sort((a, b) => b - a).slice(0, 5)) };
     });
     return result;
   } finally {

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { FileStore } from './file-store';
-import type { StoredBook } from './journal';
+import type { StoredBook } from './library-db';
 
 const { getDocument, onDataRange, terminate, setProblem, book, store } = vi.hoisted(() => ({
   getDocument: vi.fn<(options: Record<string, unknown>) => object>(),
@@ -16,11 +16,11 @@ vi.mock('pdfjs-dist', () => ({
   PDFWorker: class { promise = Promise.resolve(); destroy = terminate; },
   PDFDataRangeTransport: class { onDataRange = onDataRange; },
 }));
-vi.mock('./journal', () => ({ getBook: async () => book as StoredBook, setPageCount: vi.fn(), setProblem }));
+vi.mock('./journal', () => ({ getBook: async () => book as StoredBook, setProblem }));
 vi.mock('./stores', () => ({ stores: { opfs: store } }));
 
 import { openPdf } from '../pdf-source';
-import { countPages, openStoredPdf } from './open-stored-pdf';
+import { openStoredPdf } from './open-stored-pdf';
 
 type Transport = { requestDataRange(begin: number, end: number): void; abort(): void };
 
@@ -74,31 +74,42 @@ it('passes on read failures and ignores results after closing', async () => {
 
 it('does not blame the PDF when the stored file cannot be read', async () => {
   store.read.mockRejectedValueOnce(new DOMException('', 'NotReadableError'));
-  const counting = expect(countPages('book', new AbortController().signal)).rejects.toMatchObject({ code: 'io' });
-  await vi.waitFor(() => expect(getDocument).toHaveBeenCalled());
+  const { promise } = await openStoredPdf('book');
   (getDocument.mock.lastCall?.[0].range as Transport).requestDataRange(0, 64);
-  await counting;
+  await expect(promise).rejects.toMatchObject({ code: 'io' });
   expect(setProblem).not.toHaveBeenCalled();
 });
 
-it('stops counting at once when cancelled, and ends a worker that does not answer', async () => {
+it('remembers why PDF.js refused a file, but not that a password was wrong', async () => {
+  const refuse = (name: string, details = {}) => getDocument.mockReturnValueOnce({
+    promise: Promise.reject(Object.assign(new Error(), { name, ...details })), destroy: async () => undefined,
+  });
+  refuse('PasswordException', { code: 1 });
+  await expect((await openStoredPdf('book')).promise).rejects.toMatchObject({ code: 'password' });
+  refuse('PasswordException', { code: 2 });
+  await expect((await openStoredPdf('book', { password: 'guess' })).promise).rejects.toMatchObject({ code: 'wrong-password' });
+  expect(getDocument.mock.lastCall?.[0]).toMatchObject({ password: 'guess' });
+  refuse('InvalidPDFException');
+  await expect((await openStoredPdf('book')).promise).rejects.toMatchObject({ code: 'unreadable-pdf' });
+  expect(setProblem.mock.calls).toEqual([['book', 'file', 'password'], ['book', 'file', 'unreadable-pdf']]);
+});
+
+it('closes at once, and ends a worker that does not answer', async () => {
   vi.useFakeTimers();
-  const controller = new AbortController();
-  const counting = expect(countPages('book', controller.signal)).rejects.toMatchObject({ code: 'cancelled' });
-  await vi.waitFor(() => expect(getDocument).toHaveBeenCalled());
-  controller.abort();
-  await counting;
+  const { promise, close } = await openStoredPdf('book');
+  const closed = expect(promise).rejects.toMatchObject({ code: 'cancelled' });
+  close();
+  await closed;
   await vi.advanceTimersByTimeAsync(1000);
   expect(terminate).toHaveBeenCalledOnce();
   expect(setProblem).not.toHaveBeenCalled();
 });
 
-it('gives up counting after a time limit and remembers why', async () => {
-  vi.useFakeTimers();
-  const counting = expect(countPages('book', new AbortController().signal)).rejects.toMatchObject({ code: 'slow' });
-  await vi.advanceTimersByTimeAsync(30_000);
-  await counting;
-  expect(setProblem).toHaveBeenCalledExactlyOnceWith('book', 'file', 'slow');
-  await vi.advanceTimersByTimeAsync(1000);
-  expect(terminate).toHaveBeenCalledOnce();
+it('says when PDF.js holds much of the file', async () => {
+  store.stat.mockResolvedValue({ size: 100 });
+  const { isHeavy } = await openStoredPdf('book');
+  expect(isHeavy()).toBe(false);
+  store.read.mockResolvedValueOnce({ byteLength: 65 * 1024 * 1024 } as Uint8Array<ArrayBuffer>);
+  (getDocument.mock.lastCall?.[0].range as Transport).requestDataRange(0, 64);
+  await vi.waitFor(() => expect(isHeavy()).toBe(true));
 });

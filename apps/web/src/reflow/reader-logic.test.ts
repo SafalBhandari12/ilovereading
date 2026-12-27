@@ -3,7 +3,7 @@ import { isTextBlock } from '../document/model';
 import type { InlineRegion } from '../document/model';
 import { coverageNotes, formatPages, plainSummary } from './coverage-notes';
 import { createLocator, sourcePagesOf } from './locator';
-import { placeHighlights } from './session';
+import { placeHighlights } from './highlights';
 import { bookGeometry, defaultSettings } from './settings';
 import { cropSize, displayBox, inlineSize } from './source-geometry';
 import { sampleDocument } from './test-support';
@@ -192,5 +192,5 @@ it('keeps a highlight that cannot be placed visible as unplaced', () => {
   const locator = createLocator(document, [{ blockId: 'a', start: 2, end: 10 }])!;
   const changed = sampleDocument([{ id: 'a', text: 'Different words.' }], 'revision-2');
   expect(placeHighlights(document, [{ id: 'h', locator }])[0]?.ranges).toEqual(locator.ranges);
-  expect(placeHighlights(changed, [{ id: 'h', locator }])).toEqual([{ id: 'h', text: 'sentence', ranges: null }]);
+  expect(placeHighlights(changed, [{ id: 'h', locator }])).toEqual([{ id: 'h', text: 'sentence', ranges: null, pageIndex: 0 }]);
 });

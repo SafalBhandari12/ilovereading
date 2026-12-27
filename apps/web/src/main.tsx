@@ -3,16 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { BrowserChecks } from './browser-checks-panel';
 import { PdfInspector } from './pdf-inspector';
 import { OfflineSetup } from './offline-setup';
+import { viewOf } from './route';
 import './style.css';
 
 const ReaderPanel = lazy(() => import('./reflow/reader-panel'));
-const StoragePanel = lazy(() => import('./storage/storage-panel'));
 const DictionaryPanel = lazy(() => import('./dictionary/dictionary-panel'));
 
 const views = [
   { id: 'inspect', label: 'Inspect', View: PdfInspector },
   { id: 'reader', label: 'Reader', View: ReaderPanel },
-  { id: 'storage', label: 'Storage', View: StoragePanel },
   { id: 'dictionary', label: 'Dictionary', View: DictionaryPanel },
   { id: 'device', label: 'Device', View: BrowserChecks },
 ] as const;
@@ -20,7 +19,7 @@ const views = [
 const loading = <p role="status">Loading…</p>;
 
 function currentView() {
-  const id = window.location.hash.slice(1);
+  const id = viewOf(window.location.hash);
   return views.find((view) => view.id === id) ?? views[0];
 }
 
@@ -38,6 +37,8 @@ function ReaderLab() {
     let shown = currentView().id;
     const onHashChange = () => {
       const next = currentView();
+      // The reader itself follows the change from one book to another.
+      if (next.id === shown) return;
       if (shown === 'reader') {
         readerScroll.current = window.scrollY;
         // Everything outside an open dialog is inert, so the new view could not take the focus.

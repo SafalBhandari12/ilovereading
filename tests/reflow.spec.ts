@@ -1,29 +1,27 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
+import { fixture, hasInk, openEmptyReader, original, originalStatus, pageStatus, showBook, stage } from './reader-page';
 import { writePdf } from './reflow-pdf';
 
-const novel = fileURLToPath(new URL('../apps/web/public/fixtures/novel.pdf', import.meta.url));
+const novel = fixture('novel.pdf');
 
 const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
-const stage = (page: Page) => page.getByRole('group', { name: 'Book text' });
-const pageStatus = (page: Page) => page.locator('.reflow-progress').getByRole('status');
 const message = (page: Page) => page.locator('.reflow-message');
 const marks = (page: Page) => page.locator('.reflow-page:not([inert]) mark');
 
 async function openSample(page: Page, name: 'Sample novel' | 'Sample two-column paper' = 'Sample novel') {
-  // A new document each time, because the app keeps its open book when only the view changes.
-  await page.goto('about:blank');
-  await page.goto('/app#reader');
+  // Without the stored book, which would open at the place where it was left.
+  await openEmptyReader(page);
   await page.getByRole('button', { name }).click();
+  await showBook(page);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
 
 async function openFixture(page: Page, name: string) {
-  await page.goto('about:blank');
-  await page.goto('/app#reader');
+  await openEmptyReader(page);
   await page.getByLabel('Open a PDF').setInputFiles(fixture(name));
+  await showBook(page);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
 
@@ -158,7 +156,7 @@ test.describe('reading a local PDF as a book', () => {
 
     await page.getByRole('button', { name: 'Highlights (1)' }).click();
     const panel = page.getByRole('region', { name: 'Highlights' });
-    await expect(panel).toContainText('Kept only until you close or reload this tab.');
+    await expect(panel).toContainText('Saved on this device.');
     await panel.getByRole('button', { name: 'Go to' }).click();
     await marks(page).first().click();
     await page.getByRole('button', { name: 'Remove highlight' }).click();
@@ -265,11 +263,11 @@ test.describe('reading a local PDF as a book', () => {
     await selectWithMouse(page, 'lose their shape', 'stay wet');
     await page.getByRole('button', { name: 'Highlight', exact: true }).click();
     await page.getByRole('button', { name: 'View original page', exact: true }).press('Enter');
-    const dialog = page.getByRole('dialog', { name: 'Original page 1 of 2' });
-    const overlay = dialog.locator('.reflow-source-highlight');
+    await expect(originalStatus(page)).toHaveText('Original page 1 of 2');
+    const overlay = original(page).locator('.reflow-source-highlight');
     await expect(overlay.first()).toBeVisible();
     // The highlight has to lie on printed words, not beside them.
-    const ink = await dialog.locator('.reflow-source-page').evaluate((element) => {
+    const ink = await original(page).locator('.reflow-source-page').evaluate((element) => {
       const canvas = element.querySelector('canvas')!;
       const box = canvas.getBoundingClientRect();
       const context = canvas.getContext('2d')!;
@@ -285,17 +283,14 @@ test.describe('reading a local PDF as a book', () => {
       });
     });
     for (const share of ink) expect(share).toBeGreaterThan(0.05);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
-    await expect(page.getByRole('button', { name: 'View original page', exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Read as a book' }).press('Enter');
+    await expect(original(page)).toBeHidden();
+    await expect(stage(page)).toBeFocused();
 
     await page.getByRole('button', { name: 'Next' }).click();
     const table = shownPages(page).getByRole('img', { name: /Table from PDF page \d, shown as a picture/ });
     await expect(table).toBeVisible();
-    await expect.poll(() => table.evaluate((canvas: HTMLCanvasElement) => {
-      const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-      return data.some((value, index) => index % 4 === 0 && value < 128 && data[index + 3] === 255);
-    })).toBe(true);
+    await expect.poll(() => hasInk(table)).toBe(true);
     await page.getByRole('button', { name: 'About' }).click();
     await expect(page.getByRole('region', { name: 'About this text' })).toContainText('shown as a picture of the original');
   });
@@ -304,6 +299,7 @@ test.describe('reading a local PDF as a book', () => {
     test.setTimeout(120_000);
     await page.goto('/app#reader');
     await page.getByLabel('Open a PDF').setInputFiles({ name: 'long.pdf', mimeType: 'application/pdf', buffer: longPdf(140) });
+    await showBook(page, 90_000);
     await expect(pageStatus(page)).toContainText('Pages 1–2', { timeout: 90_000 });
     const words = await page.locator('.reflow-progress').textContent();
     await stage(page).focus();
@@ -337,7 +333,7 @@ test.describe('reading a local PDF as a book', () => {
   test('says what went wrong with an unreadable file and recovers', async ({ page }) => {
     await page.goto('/app#reader');
     await page.getByLabel('Open a PDF').setInputFiles({ name: 'broken.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a pdf') });
-    await expect(page.getByRole('alert')).toHaveText('This file is not a PDF.');
+    await expect(page.getByRole('alert')).toHaveText('broken.pdf is not a PDF.');
     await page.getByRole('button', { name: 'Sample novel' }).click();
     await expect(pageStatus(page)).toContainText('Pages 1–2');
   });
@@ -349,18 +345,17 @@ test('offers the original pages when the PDF opens but its text cannot be prepar
   await page.route('**/assets/recognize-page*', (route) => route.abort());
   await page.getByLabel('Open a PDF').setInputFiles(fixture('two-column.pdf'));
   await expect(page.getByRole('alert')).toHaveText('The PDF opened, but its text could not be prepared for reading as a book. You can still read the original pages.');
-  expect(await hasFocus(page)).toBe(true);
-  const button = page.getByRole('button', { name: 'View original pages' });
-  await button.press('Enter');
-  const dialog = page.getByRole('dialog', { name: 'Original page 1 of 2' });
-  await expect.poll(() => dialog.getByRole('img').evaluate((canvas: HTMLCanvasElement) => {
-    const { data } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height);
-    return data.some((value, index) => index % 4 === 0 && value < 128 && data[index + 3] === 255);
-  })).toBe(true);
-  await dialog.getByRole('button', { name: 'Next' }).click();
-  await expect(page.getByRole('dialog', { name: 'Original page 2 of 2' })).toBeVisible();
-  await page.keyboard.press('Escape');
-  await expect(button).toBeFocused();
+  await expect(original(page).getByRole('group', { name: 'Original page 1' })).toBeFocused();
+  await expect.poll(() => hasInk(original(page).getByRole('img', { name: 'Original page 1' }))).toBe(true);
+  await original(page).getByRole('button', { name: 'Next' }).press('Enter');
+  await expect(originalStatus(page)).toHaveText('Original page 2 of 2');
+  await expect(page.getByRole('button', { name: 'Read as a book' })).toHaveCount(0);
+
+  // The part arrives after all, and what was missing is made up for.
+  await page.unroute('**/assets/recognize-page*');
+  await page.reload();
+  await expect(originalStatus(page)).toHaveText('Original page 2 of 2');
+  await showBook(page);
 });
 
 test('says that a file is damaged when it cannot be opened at all', async ({ page }) => {
@@ -466,6 +461,7 @@ test('reads scanned pages with OCR and places them with the digital text', async
   await page.getByLabel('Open a PDF').setInputFiles(
     fixture('mixed-scan.pdf'),
   );
+  await showBook(page, 45_000);
   await expect(pageStatus(page)).toContainText(/Pages? 1/, { timeout: 45_000 });
   await changeText(page, (panel) => choose(panel, 'Scroll'));
   const phrases = (await stage(page).innerText()).match(/The station is open|THE RIVER IS CALM|THE BRIDGE IS CLEAR|Field notes/g);
@@ -473,7 +469,6 @@ test('reads scanned pages with OCR and places them with the digital text', async
   expect(phrases).toEqual(['The station is open', ...scan, 'Field notes', ...scan]);
 });
 
-const fixture = (name: string) => fileURLToPath(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url));
 const hasFocus = (page: Page) => page.evaluate(() => document.activeElement !== null && document.activeElement !== document.body);
 const textPanel = (page: Page) => page.getByRole('region', { name: 'Text and layout' });
 
@@ -531,6 +526,7 @@ test.describe('keyboard and focus', () => {
     await page.getByRole('button', { name: 'Highlights (2)' }).click();
     const panel = page.getByRole('region', { name: 'Highlights' });
     await panel.getByRole('button', { name: 'Remove' }).first().press('Enter');
+    await expect(panel.getByRole('listitem')).toHaveCount(1);
     await expect(panel.getByRole('button', { name: 'Remove' })).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(panel.getByRole('button', { name: 'Close' })).toBeFocused();
@@ -553,12 +549,11 @@ test.describe('keyboard and focus', () => {
     await expect(stage(page)).toBeFocused();
 
     await page.getByRole('button', { name: 'View original page', exact: true }).click();
-    const dialog = page.getByRole('dialog');
-    await dialog.getByRole('button', { name: 'Next' }).press('Enter');
-    await expect(dialog).toContainText('Original page 2 of 2');
+    await original(page).getByRole('button', { name: 'Next' }).press('Enter');
+    await expect(originalStatus(page)).toHaveText('Original page 2 of 2');
     expect(await hasFocus(page)).toBe(true);
-    await page.keyboard.press('Escape');
-    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Read as a book' }).press('Enter');
+    await expect(original(page)).toBeHidden();
     expect(await hasFocus(page)).toBe(true);
   });
 
@@ -612,10 +607,10 @@ test.describe('keyboard and focus', () => {
   test('the original page opens ready to be scrolled', async ({ page }) => {
     await openSample(page);
     await page.getByRole('button', { name: 'Original' }).press('Enter');
-    const dialog = page.getByRole('dialog', { name: /^Original page 1 of / });
-    const area = dialog.locator('.reflow-source-scroll');
+    await expect(originalStatus(page)).toHaveText(/^Original page 1 of /);
+    const area = original(page).getByRole('group', { name: 'Original page 1' });
     await expect(area).toBeFocused();
-    await dialog.getByRole('button', { name: 'Enlarge' }).click();
+    await original(page).getByRole('button', { name: 'Enlarge' }).click();
     await area.focus();
     await expect.poll(async () => {
       await page.keyboard.press('ArrowDown');
@@ -808,7 +803,7 @@ test.describe('how a book looks', () => {
     await expect(marks(page).getByRole('img')).toHaveCount(1);
     await expect(message(page)).toHaveText('');
     await boxes.first().click();
-    await expect(page.getByRole('dialog', { name: 'Original page 1 of 1' })).toBeVisible();
+    await expect(originalStatus(page)).toHaveText('Original page 1 of 1');
   });
 
   test('says that words are crossed out, but does not copy or count that', async ({ page }) => {
@@ -841,7 +836,7 @@ test.describe('how a book looks', () => {
     const [above, below] = [(await text.boundingBox())!, (await last.boundingBox())!];
     expect(below.y - (above.y + above.height)).toBeLessThan(60);
     await last.getByRole('button', { name: 'View original page 4' }).click();
-    await expect(page.getByRole('dialog', { name: 'Original page 4 of 4' })).toBeVisible();
+    await expect(originalStatus(page)).toHaveText('Original page 4 of 4');
   });
 
   test('names all PDF pages of the visible spread', async ({ page }) => {
@@ -932,19 +927,19 @@ test.describe('on a narrow touch screen', () => {
     await page.route('**/*traineddata*', (route) => route.abort());
     await page.goto('/app#reader');
     await page.getByLabel('Open a PDF').setInputFiles(fixture('noisy-scan.pdf'));
+    await showBook(page);
     await expect(pageStatus(page)).toContainText('Page 1 of 1', { timeout: 30_000 });
     const picture = shownPages(page).getByRole('img', { name: 'Whole page from PDF page 1, shown as a picture' });
     const fitted = (await picture.boundingBox())!.width;
     await page.getByRole('button', { name: 'Enlarge page 1' }).tap();
-    const dialog = page.getByRole('dialog', { name: 'Original page 1 of 1' });
-    await expect(dialog.getByRole('button', { name: 'Enlarge' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(original(page).getByRole('button', { name: 'Enlarge' })).toHaveAttribute('aria-pressed', 'true');
     // 1.5 times the 480 points of the PDF page, however narrow the screen is.
-    await expect.poll(async () => (await dialog.getByRole('img').boundingBox())!.width).toBeCloseTo(720, 0);
+    await expect.poll(async () => (await original(page).getByRole('img').boundingBox())!.width).toBeCloseTo(720, 0);
     expect(fitted).toBeLessThan(360);
-    await dialog.getByRole('button', { name: 'Close' }).tap();
-    await expect(dialog).toBeHidden();
+    await page.getByRole('button', { name: 'Read as a book' }).tap();
+    await expect(original(page)).toBeHidden();
     await picture.tap();
-    await expect(dialog).toBeVisible();
+    await expect(original(page)).toBeVisible();
   });
 
   test('large headings never split a word', async ({ page }) => {
@@ -1006,6 +1001,11 @@ test('a file that is given up or replaced takes its worker with it', async ({ pa
     const choose = page.getByLabel(label);
     for (let turn = 0; turn < 3; turn += 1) {
       await choose.setInputFiles(path);
+      if (view === 'reader') {
+        await expect(page.getByRole('progressbar', { name: 'Copy progress' })).toBeVisible();
+        await expect(page.getByRole('progressbar')).toHaveCount(0, { timeout: 20_000 });
+        await expect(page.getByText('Opening PDF…')).toBeVisible();
+      }
       await expect.poll(() => page.workers().length).toBeGreaterThan(0);
       await page.waitForTimeout(300);
     }
@@ -1031,13 +1031,14 @@ test('reports each page as it starts and always says when text came from a scan'
     const state = window as unknown as { steps: string[] };
     state.steps = [];
     new MutationObserver(() => {
-      const opening = document.querySelector('.reflow-opening');
+      const opening = document.querySelector('.reflow-strip');
       const bar = opening?.querySelector('progress');
-      const step = `${opening?.querySelector('[role=status]')?.textContent ?? ''} ${bar ? `${bar.value}/${bar.max}` : ''}`.trim();
+      const step = `${opening?.querySelector('p')?.textContent ?? ''} ${bar ? `${bar.value}/${bar.max}` : ''}`.trim();
       if (opening && state.steps.at(-1) !== step) state.steps.push(step);
     }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
   });
   await page.getByLabel('Open a PDF').setInputFiles(fixture('clean-scan.pdf'));
+  await showBook(page, 45_000);
   await expect(pageStatus(page)).toContainText('Page 1 of', { timeout: 45_000 });
   const steps = await page.evaluate(() => (window as unknown as { steps: string[] }).steps);
   expect(steps).toContain('Page 1 of 1 is a scan. Reading its text… 0/1');

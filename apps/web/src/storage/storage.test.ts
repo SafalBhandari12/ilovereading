@@ -17,6 +17,8 @@ describe('storage errors', () => {
     [new DOMException('', 'QuotaExceededError'), 'quota'],
     [new DOMException('', 'NotFoundError'), 'missing'],
     [Object.assign(new Error(), { name: 'PasswordException' }), 'password'],
+    [Object.assign(new Error(), { name: 'PasswordException', code: 2 }), 'wrong-password'],
+    [new DOMException('', 'VersionError'), 'newer'],
     [new StorageError('busy'), 'busy'],
     ['unexpected', 'io'],
   ])('maps %s to %s', (cause, expected) => {
