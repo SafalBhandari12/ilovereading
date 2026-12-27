@@ -17,6 +17,23 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
+## M6 search, packs and experience
+
+Words are found in one book and in all of them, and the reader gets scenes, a tour and a landing page. See [Search](agents/search.md), [Dictionary](agents/dictionary.md), [Environments](agents/environments.md), [Tour, settings and landing page](agents/onboarding-and-landing.md), [ADR 0014](adr/0014-environments.md) and [ADR 0016](adr/0016-search-index.md).
+
+| Requirement | State |
+| --- | --- |
+| P14 | Search in the open book, also while its text is prepared, and in all books. A match opens at its place. Books from before the search are made searchable while nobody reads, and results follow what another tab does. A word is looked up beside the text. The English dictionary can be saved on the device and removed again |
+| P13 | Four scenes with light and computed sound, own pictures and sounds, own combinations, the same in all tabs. The original pages are shown without picture and light. Sound never starts by itself |
+| P19 | A tour that can be tried, left, continued and repeated. It is offered and never opens by itself |
+| P12, P18 | All settings in one place, each with an address |
+| P17 | Landing page, help, privacy and licences, without scripts |
+| P24 in part | `pnpm check:assets` checks the origin, the licence and the size of every shipped file |
+
+Windows 10, Node 24.22.1, Chromium 161, 2026-12-29: `pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm check:assets` passed, `pnpm test` 1115 passed, `pnpm test:e2e` 433 passed in six parts. This is with the repairs after the first review.
+
+Not proven: Firefox and WebKit with these changes, Safari, phones, screen readers. Nobody has listened to the sounds. English is the only dictionary and the only language of the text recognition.
+
 ## M5 library and annotation
 
 PDFs have a library, and what somebody adds to a book stays with it. See [Library](agents/library.md), [Notes](agents/notes.md), [ADR 0013](adr/0013-library.md) and [ADR 0015](adr/0015-notes-progress-corrections.md).
@@ -126,16 +143,16 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 | --- | --- | --- | --- |
 | P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import of many files, duplicates, cancel, recovery, 250 MB and 1,000 pages, library with details, collections, tags and filters |
 | P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view with highlights, coverage ledger, verse, footnotes, chapters. Two blind reviews on new documents |
-| P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. No onboarding |
+| P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. Tour |
 | P08, P10 | T04, T06 | M1, M2, M5 | Highlights, notes, bookmarks and corrections, anchored to the original page and the quoted words |
 | P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, folding pages, settings for all books or one, bars and panels |
-| P13 | T09 | M6 | Pending |
-| P14 | T08 | M1, M6 | Offline English dictionary. No search |
+| P13 | T09 | M6 | Four scenes, own files and presets in Chromium |
+| P14 | T08 | M1, M6 | Search in one book and in all books, offline English dictionary |
 | P15 | T10 | M5 | Reading time, pages and chapters read, days and sessions in Chromium |
 | P16, P22 | T11, T13 | M2, M7 | Quota, damage and fallback handling. No backup |
 | P03, P25 | T14 | M1, M8 | No outside requests observed in browser tests |
 | P04 | T13 | M0, M1, M8 | Three desktop browser engines. No real Safari or phone |
-| P17, P26 | T07, T15 | M5, M6 | Library with covers or a list. No landing page |
+| P17, P26 | T07, T15 | M5, M6 | Library with covers or a list, landing page. English only |
 | P20, P24, P28 | T16 | M0, M1, M8 | Workspace, quality checks, first benchmarks, strict content policy tried |
 | P27 | T17 | M1, M8 | Pending |
 
@@ -143,5 +160,5 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. Continue with M6, search, packs and the reading environments.
+3. Continue with M7, offline use and recovery.
 4. Measure engine version 12 on new documents, above all two-column papers and scans.

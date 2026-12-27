@@ -74,11 +74,11 @@ export const correctionDraftPreference = (bookId: string) => `book:${bookId}:cor
 /** A note that is still being typed. Null for a passage without a note so far. */
 export const noteDraftPreference = (bookId: string, annotationId: string | null) => `book:${bookId}:note:${annotationId ?? 'new'}`;
 
-/** Small files. */
+/** Small files: covers, and the reader's own pictures and sounds. */
 export type Asset = {
   id: string;
   /** A `text` is the built text of a book, see built-texts.ts. It is safe to delete. */
-  kind: 'cover' | 'text';
+  kind: 'cover' | 'scene' | 'text';
   /** Set for files that go when the book goes. */
   bookId?: string;
   blob: Blob;
@@ -87,6 +87,9 @@ export type Asset = {
 
 /** How an asset is stored, see assets.ts. A record of an older version holds the Blob itself. */
 export type StoredAsset = Omit<Asset, 'blob'> & ({ bytes: ArrayBuffer; type: string } | { blob: Blob });
+
+/** Built from the pages of a book and safe to delete. The search owns the shape of `value`. */
+export type SearchPart = { bookId: string; part: number; value: unknown };
 
 /** Kept beside the drafts, see waiting-files.ts. */
 export type WaitingFiles = { id: string; names: string[]; startedAt: number; updatedAt: number };

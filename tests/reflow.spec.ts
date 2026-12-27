@@ -559,6 +559,19 @@ test.describe('keyboard and focus', () => {
       await page.waitForTimeout(1500);
       await expect(pageStatus(page)).toContainText(/^Pages 1/);
     });
+
+    test('letters after the first Ctrl+F are in the field', async ({ page }) => {
+      await openSample(page);
+      await stage(page).focus();
+      // In the same moment, before anything could be loaded.
+      const field = await page.evaluate(() => {
+        document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key: 'f', ctrlKey: true, bubbles: true, cancelable: true }));
+        return new Promise<string | null>((resolve) => { queueMicrotask(() => resolve(document.activeElement?.getAttribute('type') ?? null)); });
+      });
+      expect(field).toBe('search');
+      await page.keyboard.type('lantern');
+      await expect(page.getByRole('searchbox', { name: 'Search in this book' })).toHaveValue('lantern');
+    });
   });
 
   test('removing highlights by keyboard keeps the focus in the panel, on the way back first', async ({ page }) => {

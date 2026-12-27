@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { bookOf } from '../route';
 import { beginAttempt, endAttempt } from '../storage/attempts';
 import { isUpToDate } from '../storage/book-pages';
+import { booksWithoutIndex, updateSearchIndex } from '../search/update-index';
 import { announce, onAnyChange } from '../storage/changes';
 import { saveFound } from '../storage/details';
 import { toStorageError } from '../storage/errors';
@@ -19,7 +20,7 @@ import { isSomebodyReading, watchReading } from './reading-watch';
 
 /**
  * Work on closed books while the app is open: titles and covers first, then the text of one book
- * after another. One tab does it for all and tells the others how it stands. Each finished page is stored, so stopping costs one page.
+ * after another, then the search indexes that are missing. One tab does it for all and tells the others how it stands. Each finished page is stored, so stopping costs one page.
  */
 export type Background = {
   /** The reader's setting for texts. Titles and covers are always found. */
@@ -203,6 +204,7 @@ async function prepare({ id, text }: StoredBook) {
       },
     });
     updateAll({ asked: new Set([...background.asked].filter((other) => other !== id)) });
+    void updateSearchIndex(id);
   } catch (error) {
     const { code } = toStorageError(error);
     // A stopped book has its turn again later. A deleted, repaired or locked one is looked up anew.
@@ -243,6 +245,30 @@ async function step(changed: Promise<void>): Promise<boolean> {
   return true;
 }
 
+/** Books without a search index, such as those from before there was a search. Null until they are looked up. */
+let unindexed: string[] | null = null;
+
+/** Makes one closed book searchable, once all texts are there. False when there is nothing left to do. */
+async function indexNext(changed: Promise<void>): Promise<boolean> {
+  const job = 'background-index';
+  if (!background.isOn) return false;
+  unindexed ??= await booksWithoutIndex();
+  const id = unindexed[0];
+  if (!id) return false;
+  const lock = await busyLock();
+  if (lock) {
+    await waitFor(lock, changed);
+    return true;
+  }
+  // It can have been looked up anew meanwhile.
+  unindexed = unindexed?.filter((each) => each !== id) ?? null;
+  if (await beginAttempt(job, id, 0)) {
+    await updateSearchIndex(id);
+    await endAttempt(job, id);
+  }
+  return true;
+}
+
 async function work(): Promise<never> {
   isWorker = true;
   // What the tab that did this before has told last.
@@ -254,7 +280,7 @@ async function work(): Promise<never> {
       await pause(5000);
       return true;
     });
-    if (!isMore) await changed;
+    if (!isMore && !await indexNext(changed).catch(() => false)) await changed;
   }
 }
 
@@ -282,6 +308,8 @@ export async function startBackgroundWork() {
     if (change.kind === 'correction-drafts' || change.kind === 'copy-removed') return;
     if (change.kind === 'details') void readSetting().catch(() => undefined);
     if (change.kind === 'library') forgetSolved();
+    if (change.kind === 'library' || (change.kind === 'index' && change.bookId === null)) unindexed = null;
+    if (change.kind === 'setting' || (change.kind === 'index' && change.bookId !== null)) return;
     wake();
   });
   await whenStorageIsReady();

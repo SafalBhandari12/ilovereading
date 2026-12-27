@@ -30,6 +30,8 @@ function parseHeaders(text) {
 }
 
 const rules = parseHeaders(await readFile(join(root, '_headers'), 'utf8'));
+// A build without this page would get the landing page and status 200 from the real host.
+const notFound = await readFile(join(root, '404.html')).catch(() => '');
 const matches = (rule, path) => (rule.endsWith('*') ? path.startsWith(rule.slice(0, -1)) : path === rule);
 
 async function find(path) {
@@ -39,7 +41,9 @@ async function find(path) {
     const found = await stat(candidate).catch(() => null);
     if (found?.isFile()) return { file: candidate, size: found.size };
   }
-  return /^\/app(\/|$)/.test(path) && !extname(path) ? find('/index.html') : null;
+  if (!/^\/app(\/|$)/.test(path) || extname(path)) return null;
+  // With a landing page the app has its own file. Without one it is the only page.
+  return await find('/app.html') ?? find('/index.html');
 }
 
 createServer(async (request, response) => {
@@ -50,11 +54,16 @@ createServer(async (request, response) => {
     response.writeHead(400).end();
     return;
   }
+  // Like the real host: a page has one address, and its file name only leads there.
+  if (/\.html$/.test(path) && await find(path)) {
+    response.writeHead(308, { Location: path.replace(/(index)?\.html$/, '') || '/' }).end();
+    return;
+  }
   for (const rule of rules) if (matches(rule.path, path)) for (const [name, value] of rule.headers) response.setHeader(name, value);
   const found = request.method === 'GET' || request.method === 'HEAD' ? await find(path) : null;
   if (!found || path === '/_headers') {
     response.removeHeader('Cache-Control');
-    response.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Not found');
+    response.writeHead(404, { 'Content-Type': types['.html'] }).end(notFound);
     return;
   }
   response.writeHead(200, { 'Content-Type': types[extname(found.file)] ?? 'application/octet-stream', 'Content-Length': found.size });

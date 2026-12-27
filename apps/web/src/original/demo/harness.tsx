@@ -11,7 +11,7 @@ import { reconstruct } from '../../document/reconstruct';
 import { resolveLocator, quoteText } from '../../reflow/locator';
 import { openOwnedPdf } from '../../storage/owned-pdf';
 import { OriginalView } from '../original-view';
-import type { OriginalHighlight, OriginalPlace, OriginalSettings, OriginalViewProps } from '../types';
+import type { OriginalHighlight, OriginalMark, OriginalPlace, OriginalSettings, OriginalViewProps } from '../types';
 
 const query = new URLSearchParams(location.search);
 
@@ -29,14 +29,14 @@ async function openBlob(blob: Blob) {
 }
 
 type State = {
-  pdf: PDFDocumentProxy | null; pageIndex: number; highlights: OriginalHighlight[]; place: OriginalPlace | null;
+  pdf: PDFDocumentProxy | null; pageIndex: number; highlights: OriginalHighlight[]; marks: OriginalMark[]; place: OriginalPlace | null;
   document: ReflowDocument | null; pages: Map<number, SourcePage> | null; isGone: boolean;
 };
 type Menu = { kind: 'selection'; locator: Locator; rect: DOMRect; byKeyboard: boolean } | { kind: 'highlight'; id: string; rect: DOMRect; byKeyboard: boolean };
 
 let change: (update: Partial<State>) => void = () => undefined;
 let state: State = {
-  pdf: null, pageIndex: Number(query.get('page') ?? 1) - 1, highlights: [], place: null, document: null, pages: null, isGone: false,
+  pdf: null, pageIndex: Number(query.get('page') ?? 1) - 1, highlights: [], marks: [], place: null, document: null, pages: null, isGone: false,
 };
 let file: Blob | null = null;
 const log = { pages: [] as number[], shown: [] as number[][], settings: [] as OriginalSettings[], selections: [] as Locator[], ends: 0, canvases: 0 };
@@ -111,7 +111,7 @@ function Demo() {
   const onHighlight = useCallback((id: string, rect: DOMRect, byKeyboard: boolean) => setMenu({ kind: 'highlight', id, rect, byKeyboard }), []);
 
   const full: Partial<OriginalViewProps> = {
-    document: state.document, pageText, place: state.place, onSelection, onHighlight,
+    document: state.document, pageText, marks: state.marks, place: state.place, onSelection, onHighlight,
     onSelectionEnd: () => { log.ends += 1; setMenu((previous) => (previous?.kind === 'selection' ? null : previous)); },
     onPagesShown: (shown) => log.shown.push([...shown]), onSettings: (settings) => log.settings.push(settings),
   };

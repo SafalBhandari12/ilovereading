@@ -49,7 +49,7 @@ export function PanelFrame({ title, name, onClose, children }: { title: string; 
   useRoomForKeyboard(panel);
 
   useEffect(() => {
-    // A form has a better place for it.
+    // A form or a search has a better place for it.
     if (!body.current?.contains(document.activeElement)) heading.current?.focus({ preventScroll: true });
   }, []);
   useEffect(() => {

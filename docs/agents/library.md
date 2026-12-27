@@ -28,8 +28,10 @@
 - `useBackground()` says which text is prepared, by any tab, and whether the work waits. `prepareNow(id)` asks for one book, and works from every tab.
 - `holdShared(readingLock)` and `holdShared(addingLock)` in `storage/locks.ts` make the background work of all tabs wait until the returned function is called.
 - `list-place.ts` brings somebody back to the book in the list. Call `leaveDeleted(id)` before leaving the details of a deleted book.
-- Changes are announced as `library` (books and files), `details` (details, collections, tags, switch) and `preparing` (the state of the work, not stored). `prepare` asks for a text. `onAnyChange` hears this tab and the others.
+- Changes are announced as `library` (books and files), `details` (details, collections, tags, switch) and `preparing` (the state of the work, not stored). `prepare` asks for a text. `setting` is about one record of `preferences`, `index` says that a search index was finished, or that all were deleted. `onAnyChange` hears this tab and the others.
 - An element with `data-view-focus` in the reader takes the focus when the reader comes back.
+
+**The offer of the tour** (`onboarding/tour-invite.tsx`) is in `library-view.tsx` directly before the import panel. It must stay outside of everything that appears or goes with the first book, because an open tour is part of it.
 
 **Adding a view.** Add it to `views` in `shell.tsx` with a lazy import, and to `menu` if people should find it there.
 
@@ -39,7 +41,7 @@
 
 ## Preferences used
 
-`library-view` (order, filters, covers or list), `preparation` (`{ isOn }`), `background-details` and `background-text` (attempts that may have ended the app). What was left running when the tab was closed is in `localStorage` as `reader-left-work`. The theme is there as `reader-theme`.
+`library-view` (order, filters, covers or list, shared by all tabs), `preparation` (`{ isOn }`), `background-details`, `background-text` and `background-index` (attempts that may have ended the app). What was left running when the tab was closed is in `localStorage` as `reader-left-work`. The theme is there as `reader-theme`.
 
 ## Tests
 

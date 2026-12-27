@@ -16,6 +16,7 @@ const sameRanges = (a: readonly TextRange[], b: readonly TextRange[]) => (
     return blockId === other.blockId && start === other.start && end === other.end;
   })
 );
+const isWord = (text: string) => text.length <= 40 && /\p{L}/u.test(text) && text.trim().split(/\s+/).length <= 3;
 
 /** The colour used last is the one that “Highlight” offers first, also in the next book. */
 let lastColour: HighlightColor = 'yellow';
@@ -112,7 +113,7 @@ export function useMarkActions({ document, canCorrect, marks, placed, onPanel, s
     }
 
     const { locator } = menu;
-    const { ranges } = locator;
+    const { ranges, quote } = locator;
     const block = ranges.length === 1 ? ranges[0]!.blockId : null;
     const same = placed.find((other) => other.kind === 'highlight' && other.ranges && ranges.length > 0 && sameRanges(other.ranges, ranges));
     return {
@@ -137,6 +138,10 @@ export function useMarkActions({ document, canCorrect, marks, placed, onPanel, s
         onPanel({ name: 'note', locator, color: same?.color ?? colour, annotation: annotations.find(({ id }) => id === same?.id) ?? null });
       },
       onCopy: () => { void copy(locator, done); },
+      onDefine: isWord(quote.exact) ? () => {
+        done();
+        onPanel({ name: 'define', word: quote.exact.trim(), locator });
+      } : undefined,
       onCorrect: canCorrect && block !== null ? () => {
         done();
         onPanel({ name: 'correct', blockId: block, locator });

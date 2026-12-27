@@ -1,0 +1,191 @@
+/* For the pages outside of the app: landing.html and the pages in public/. The colours are those of src/style.css. */
+:root {
+  color-scheme: light dark;
+  --surface: light-dark(#f6f7f6, #131516);
+  --surface-raised: light-dark(#ffffff, #1c1f21);
+  --text: light-dark(#1b1f21, #e8eae9);
+  --text-muted: light-dark(#596064, #a2a9ac);
+  --line: light-dark(#dde1df, #32373a);
+  --accent: light-dark(#1d5f5a, #7cc7bf);
+  --accent-text: light-dark(#ffffff, #10211f);
+  --accent-soft: light-dark(#e0ecea, #1f3532);
+  --font-book: 'Iowan Old Style', 'Palatino Linotype', Palatino, 'Book Antiqua', Georgia, serif;
+  font-family: system-ui, sans-serif;
+  line-height: 1.6;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--surface);
+  color: var(--text);
+  overflow-wrap: break-word;
+}
+
+a {
+  color: var(--accent);
+  text-underline-offset: .2em;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+
+.skip {
+  position: absolute;
+  inset: .5rem auto auto .5rem;
+  z-index: 1;
+  padding: .5rem 1rem;
+  border-radius: .5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+.site-head,
+.site-foot,
+.site-wide {
+  inline-size: min(74rem, 100% - 2 * clamp(1rem, 4vw, 2.5rem));
+  margin-inline: auto;
+}
+
+.site-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem 1.5rem;
+  padding-block: 1rem;
+}
+
+.site-name {
+  display: inline-flex;
+  align-items: center;
+  gap: .625rem;
+  min-block-size: 2.75rem;
+  margin-inline-end: auto;
+  color: var(--text);
+  font-size: 1.0625rem;
+  font-weight: 650;
+  text-decoration: none;
+}
+
+.site-name img {
+  inline-size: 2rem;
+  block-size: 2rem;
+}
+
+.site-head nav {
+  display: flex;
+  gap: 1.5rem;
+}
+
+.site-head nav a,
+.site-foot a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 2.75rem;
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+:is(.site-head nav, .site-foot) a:hover {
+  color: var(--text);
+  text-decoration: underline;
+}
+
+.open {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 3rem;
+  padding: .5rem 1.375rem;
+  border-radius: .5rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 1.0625rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.open:hover {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+.site-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .25rem 1.5rem;
+  margin-block-start: clamp(3rem, 7vw, 5rem);
+  padding-block: 1rem 2rem;
+  border-block-start: 1px solid var(--line);
+  font-size: .9375rem;
+}
+
+/* Pages of text */
+
+.prose {
+  inline-size: min(42rem, 100% - 2 * clamp(1rem, 4vw, 2.5rem));
+  margin: clamp(1.5rem, 5vw, 3.5rem) auto 0;
+}
+
+.prose h1 {
+  margin: 0 0 1rem;
+  font: 600 clamp(2rem, 1.5rem + 2vw, 2.75rem) / 1.15 var(--font-book);
+  letter-spacing: -.015em;
+  text-wrap: balance;
+}
+
+.prose h2 {
+  margin: 2.5rem 0 .5rem;
+  font-size: 1.3125rem;
+  line-height: 1.3;
+}
+
+.prose h3 {
+  margin: 1.5rem 0 .25rem;
+  font-size: 1.0625rem;
+}
+
+.prose p,
+.prose ul,
+.prose ol {
+  margin-block: .75rem;
+}
+
+.prose li + li {
+  margin-block-start: .375rem;
+}
+
+.prose li a {
+  display: inline-block;
+  padding-block: .25rem;
+}
+
+.prose table {
+  inline-size: 100%;
+  border-collapse: collapse;
+}
+
+.prose :is(th, td) {
+  padding: .625rem .75rem .625rem 0;
+  border-block-end: 1px solid var(--line);
+  text-align: start;
+  vertical-align: top;
+}
+
+.lead {
+  color: var(--text-muted);
+  font-size: 1.1875rem;
+}
+
+@media (forced-colors: active) {
+  .open {
+    border: 1px solid;
+  }
+}

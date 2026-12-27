@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { readPreference, savePreference } from '../storage/preferences';
+import { changePreference, onPreferenceChange, readPreference } from '../storage/preferences';
 import { noFilters, sortOrders } from './find-books';
 import type { Filters, SortOrder } from './find-books';
 
@@ -15,8 +15,6 @@ const listeners = new Set<() => void>();
 let settings: ViewSettings = { view: 'grid', order: 'recent', filters: noFilters };
 let isLoaded = false;
 let loading: Promise<void> | undefined;
-/** One write after the other, so that a quick second choice starts from the first. */
-let saving: Promise<void> = Promise.resolve();
 
 function update(change: Partial<ViewSettings>) {
   settings = { ...settings, ...change };
@@ -32,11 +30,17 @@ function repaired(saved: unknown): Partial<ViewSettings> {
   };
 }
 
+async function load() {
+  const saved = await readPreference(id).then(repaired, () => ({}));
+  isLoaded = true;
+  update(saved);
+}
+
 function subscribe(listener: () => void) {
-  loading ??= readPreference(id).then(repaired, () => ({})).then((saved) => {
-    isLoaded = true;
-    update(saved);
-  });
+  if (!loading) {
+    loading = load();
+    onPreferenceChange(id, () => void load());
+  }
   listeners.add(listener);
   return () => { listeners.delete(listener); };
 }
@@ -47,7 +51,7 @@ export const useViewSettings = () => useSyncExternalStore(subscribe, () => (isLo
 export function changeView(change: Partial<Pick<ViewSettings, 'view' | 'order'>>) {
   update(change);
   // Another tab can have chosen the other one. Not worth a message when it fails: the choice still holds until the tab is closed.
-  saving = saving.then(async () => savePreference(id, { ...repaired(await readPreference(id)), ...change })).catch(() => undefined);
+  changePreference(id, (stored) => ({ ...repaired(stored), ...change })).then(update, () => undefined);
 }
 
 export const changeFilters = (change: Partial<Filters>) => update({ filters: { ...settings.filters, ...change } });

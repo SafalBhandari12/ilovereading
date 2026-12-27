@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { build } from 'vite';
-import { openAdded, records, showBook } from './reader-page';
+import { openAdded, records, shardOf, showBook } from './reader-page';
 
 // The offline setup, repair and updates of the finished app. It is a part of the settings.
 const address = '/app#settings/offline';
@@ -170,34 +170,99 @@ test('checks again on request and says what it replaced', async ({ page }) => {
   await expect(ready(page)).toHaveText('Ready to use offline. Every file was checked and none is damaged.', { timeout: 40_000 });
 });
 
-test('a lookup never uses a damaged cached file and gets a new copy when it can', async ({ page, context }) => {
+/** Everything that was asked for from the dictionary since then. */
+function dictionaryRequests(page: Page) {
+  const requests: string[] = [];
+  page.on('request', (request) => { if (request.url().includes('/dictionary/en/')) requests.push(new URL(request.url()).pathname); });
+  return requests;
+}
+
+async function lookUp(page: Page, word: string) {
+  await page.getByLabel('Word', { exact: true }).fill(word);
+  await page.keyboard.press('Enter');
+}
+
+const headword = (page: Page, word: string) => page.getByRole('heading', { name: word, level: 3, exact: true });
+
+test('the saved dictionary needs no request, also when a hard reload goes past the worker', async ({ page, context }) => {
   test.setTimeout(60_000);
   await saveForOffline(page);
   await page.goto('/app#dictionary');
-  await page.getByLabel('Word', { exact: true }).fill('river');
-  const responses: string[] = [];
-  page.on('response', (response) => {
-    if (response.url().includes('/shards/')) responses.push(new URL(response.url()).pathname);
-  });
-  await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: 'river', level: 3, exact: true })).toBeVisible();
-  const [shard = ''] = responses;
-  expect(shard).toMatch(/^\/dictionary\/en\/shards\//);
-  const intact = await changeCachedFile(page, shard, 'read');
-
-  await changeCachedFile(page, shard, 'damage');
+  const requests = dictionaryRequests(page);
+  const browser = await context.newCDPSession(page);
+  const isLoaded = page.waitForEvent('load');
+  await browser.send('Page.reload', { ignoreCache: true });
+  await isLoaded;
+  await expect(page.getByLabel('Word', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => navigator.serviceWorker.controller)).toBeNull();
+  await lookUp(page, 'river');
+  await expect(headword(page, 'river')).toBeVisible();
   await context.setOffline(true);
-  await page.reload();
-  await page.getByLabel('Word', { exact: true }).fill('river');
-  await page.keyboard.press('Enter');
+  await lookUp(page, 'mountain');
+  await expect(headword(page, 'mountain')).toBeVisible();
+  expect(requests).toEqual([]);
+});
+
+test('saving the dictionary again asks the server for every file, whatever is saved for offline use', async ({ page }) => {
+  test.setTimeout(120_000);
+  await saveForOffline(page);
+  const all = await page.evaluate(async () => {
+    const names = (await caches.keys()).filter((name) => name.startsWith('reader-lab-'));
+    const files = await Promise.all(names.map(async (name) => (await (await caches.open(name)).keys()).map(({ url }) => url)));
+    return files.flat().filter((url) => url.includes('/shards/')).length;
+  });
+  expect(all).toBeGreaterThan(10);
+  await changeCachedFile(page, shardOf('river'), 'damage');
+  await page.goto('/app#dictionary');
+  const fromServer = new Set<string>();
+  page.on('response', (response) => {
+    if (response.url().includes('/shards/') && !response.fromServiceWorker()) fromServer.add(new URL(response.url()).pathname);
+  });
+  await lookUp(page, 'river');
+  await page.getByRole('button', { name: /^Save the dictionary again/ }).click();
+  await expect(headword(page, 'river')).toBeVisible({ timeout: 60_000 });
+  // The damaged one alone would hint at the word.
+  expect(fromServer.size).toBe(all);
+});
+
+test('a lookup never uses a damaged cached file, and gets a new copy only after a yes', async ({ page, context }) => {
+  test.setTimeout(60_000);
+  await saveForOffline(page);
+  const shard = shardOf('river');
+  const intact = await changeCachedFile(page, shard, 'read');
+  await changeCachedFile(page, shard, 'damage');
+  await page.goto('/app#dictionary');
+  const requests = dictionaryRequests(page);
+  await lookUp(page, 'river');
+  await expect(headword(page, 'The dictionary files are damaged')).toBeVisible();
+  await expect(headword(page, 'river')).toHaveCount(0);
+  expect(requests).toEqual([]);
+
+  await context.setOffline(true);
+  await page.getByRole('button', { name: 'Look up online from now on' }).click();
   const retry = page.getByRole('button', { name: 'Try again' });
   await expect(retry).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'river', level: 3, exact: true })).toHaveCount(0);
+  await expect(headword(page, 'river')).toHaveCount(0);
 
   await context.setOffline(false);
   await retry.click();
-  await expect(page.getByRole('heading', { name: 'river', level: 3, exact: true })).toBeVisible();
-  expect(await changeCachedFile(page, shard, 'read')).toEqual(intact);
+  await expect(headword(page, 'river')).toBeVisible();
+  await expect.poll(() => changeCachedFile(page, shard, 'read')).toEqual(intact);
+});
+
+test('addresses: the app at /app, a page of its own at the root, and nothing else', async ({ page, request, context }) => {
+  test.setTimeout(120_000);
+  for (const path of ['/', '/app', '/app/', '/app/anything']) expect((await request.get(path)).status(), path).toBe(200);
+  for (const path of ['/nothing', '/app/missing.js', '/assets/missing.js', '/dictionary/en/missing.json']) expect((await request.get(path)).status(), path).toBe(404);
+  await saveForOffline(page);
+  expect((await page.goto('/nothing'))?.status()).toBe(404);
+  await expect(page.getByRole('heading', { name: 'There is no page here' })).toBeVisible();
+  for (const [name, target] of [['Open the reader', '/app'], ['start page', '/']] as const) {
+    await expect(page.getByRole('main').getByRole('link', { name })).toHaveAttribute('href', target);
+  }
+  await context.setOffline(true);
+  for (const path of ['/app', '/app/', '/app/anything', '/']) expect((await page.goto(path))?.status(), path).toBe(200);
+  await expect(page.goto('/nothing')).rejects.toThrow();
 });
 
 test.describe('after the app was updated', () => {
@@ -252,7 +317,7 @@ test.describe('after the app was updated', () => {
         request.socket.destroy();
         return;
       }
-      const path = ['/', '/app'].includes(pathname) ? '/index.html' : pathname;
+      const path = pathname === '/' ? '/index.html' : extname(pathname) ? pathname : `${pathname}.html`;
       readFile(join(builds[site.version], path)).then((bytes) => {
         if (pathname !== '/reader-lab-sw.js') site.served.push(pathname);
         response.writeHead(200, { 'content-type': types[extname(path)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(bytes);
@@ -295,7 +360,7 @@ test.describe('after the app was updated', () => {
       expect(await savedVersions(page)).toEqual([files, files]);
       // Only what the update changed was downloaded.
       const unchanged = new Set(await scripts('old'));
-      expect(site.served.filter((path) => !path.startsWith('/assets/') || unchanged.has(path))).toEqual(['/index.html']);
+      expect(site.served.filter((path) => !path.startsWith('/assets/') || unchanged.has(path))).toEqual(['/app']);
 
       // Parts loaded later belong to the old version too, although the server no longer has them.
       const second = await context.newPage();

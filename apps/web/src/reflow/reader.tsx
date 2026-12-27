@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { ClipboardEvent, CSSProperties, KeyboardEvent, Ref, RefObject } from 'react';
+import type { ClipboardEvent, CSSProperties, KeyboardEvent, ReactNode, Ref, RefObject } from 'react';
 import type { Chapter } from '../document/chapters';
 import type { Locator, TextRange } from '../document/model';
 import { FactsContext, SourceContext } from './book-context';
@@ -42,7 +42,7 @@ export type ReaderHandle = {
 /** What is on screen now. */
 export type ShownText = { pdfPages: readonly number[]; bookmarkIds: readonly string[] };
 
-/** A place that somebody asked for, from a note or a chapter. A new object is a new request. */
+/** A place that somebody asked for, from a search, a note or a chapter. A new object is a new request. */
 export type Found = { ranges: readonly TextRange[] };
 
 const foundMs = 2600;
@@ -53,6 +53,8 @@ type Props = {
   /** False while the original pages are shown instead. */
   isActive: boolean;
   settings: ReaderSettings;
+  hasScene: boolean;
+  backdrop: ReactNode;
   /** Changes when `position` was set from outside, so that the text has to move there. */
   jumps: number;
   position: Locator | null;
@@ -80,7 +82,7 @@ type Props = {
 
 /** The text of an open book on its pages, and the bar that says where in it the reader is. */
 export const Reader = memo(function Reader({
-  book, isActive, settings, jumps, position, onPosition, marks, chapters, found, held, before, endTurn,
+  book, isActive, settings, hasScene, backdrop, jumps, position, onPosition, marks, chapters, found, held, before, endTurn,
   onLeave, onReturn, onShown, onLayout, onTap, onOriginal, onPlaceLost, menuFor, ref,
 }: Props) {
   const { document: text, pdf, facts, soFar } = book;
@@ -118,7 +120,7 @@ export const Reader = memo(function Reader({
     return { blockIndex: Math.max(0, next === -1 && !soFar ? blocks.length - 1 : next), offset: 0 };
   }, [resolved, indexById, position, blocks, soFar]);
 
-  const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings, place);
+  const { layout, state: layoutState } = useBookLayout(book, measureHost, stageSize, isShown, settings, hasScene, place);
 
   // A quoted place that is gone is worth a word. One that only names a page was never exact, and one on a
   // page that is not ready yet is not gone.
@@ -342,11 +344,12 @@ export const Reader = memo(function Reader({
   return (
     <div className="reader-surface" hidden={!isActive} onFocus={(event) => { lastFocused.current = event.target; }}>
       <div
-        ref={stage} className="reflow-stage" data-view-focus={isActive || undefined}
+        ref={stage} className={hasScene ? 'reflow-stage scene-host' : 'reflow-stage'} data-scene={hasScene || undefined} data-view-focus={isActive || undefined}
         data-texture={settings.texture || undefined} tabIndex={0} role="group" aria-label={texts.bookText} aria-describedby="reflow-keys"
         style={layout ? typography(layout.settings, layout.geometry) as CSSProperties : undefined}
         onCopy={onCopy}
       >
+        {backdrop}
         <FactsContext value={facts}>
           <SourceContext value={source}>
             {layout && pageCount > 0 && (isScroll ? (
@@ -363,8 +366,8 @@ export const Reader = memo(function Reader({
             ))}
           </SourceContext>
         </FactsContext>
-        {layout && pageCount === 0 && <p className="reflow-empty">{texts.noText}</p>}
-        {layoutState === 'error' && <p className="reflow-empty" role="alert">{texts.layoutFailed}</p>}
+        {layout && pageCount === 0 && <p className={hasScene ? 'reflow-empty scene-plate' : 'reflow-empty'}>{texts.noText}</p>}
+        {layoutState === 'error' && <p className={hasScene ? 'reflow-empty scene-plate' : 'reflow-empty'} role="alert">{texts.layoutFailed}</p>}
       </div>
 
       {menu && actions && <SelectionMenu ref={menuElement} place={menu.place} actions={actions} />}

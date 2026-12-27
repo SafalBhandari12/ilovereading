@@ -3,7 +3,11 @@ import { texts as correctionTexts } from '../corrections/texts';
 import type { useCorrections } from '../corrections/use-corrections';
 import type { Locator, ReflowDocument } from '../document/model';
 import { texts as noteTexts } from '../notes/texts';
+import { ScenePanel } from '../scenes';
+// Not loaded when it is needed, because letters typed right after Ctrl+F would have no field yet.
+import SearchPanel from '../search/search-panel';
 import type { Annotation } from '../storage/reading';
+import { sceneFileStore } from '../storage/scene-files';
 import type { BookFile } from './book-file';
 import { plainSummary } from './coverage-notes';
 import type { PlacedHighlight } from './highlights';
@@ -13,7 +17,7 @@ import { ContentsPanel } from './reader-contents';
 import { Appearance } from './reader-controls';
 import type { ReaderMessage } from './reader-hooks';
 import {
-  chapterOfPage, CorrectionForm, CorrectionReview, NoteForm, NotesPanel, textBlock, UnfinishedCorrections,
+  chapterOfPage, CorrectionForm, CorrectionReview, DefineCard, NoteForm, NotesPanel, textBlock, UnfinishedCorrections,
 } from './reader-panels';
 import type { OpenPanel } from './reader-panels';
 import { readerTexts as texts } from './reader-texts';
@@ -23,7 +27,7 @@ import type { useAnnotations } from './use-annotations';
 /** Connects the panel that is open with the book. The parts of other folders know nothing about the reader. */
 export function PanelBody({
   open, file, text, document, isWaiting, chapters, entries, currentChapterId, onChapter, onGoTo, annotations, placed, advice, strict,
-  corrections, notes, progress, settings, prefersReducedMotion, hasForcedColors, roomForTwo, say, onPanel, onClose,
+  corrections, notes, progress, settings, prefersReducedMotion, hasForcedColors, roomForTwo, scene, say, onPanel, onClose,
 }: {
   open: OpenPanel;
   file: BookFile;
@@ -35,7 +39,8 @@ export function PanelBody({
   entries: ComponentProps<typeof ContentsPanel>['entries'];
   currentChapterId: string | null;
   onChapter: (id: string) => void;
-  onGoTo: (locator: Locator) => void;
+  /** `isMatch` for a search result, whose words are marked on the original page as well. */
+  onGoTo: (locator: Locator, isMatch?: boolean) => void;
   annotations: readonly Annotation[];
   placed: readonly PlacedHighlight[];
   /** From the longest text known, which can be a newer one than this. */
@@ -48,6 +53,7 @@ export function PanelBody({
   prefersReducedMotion: boolean;
   hasForcedColors: boolean;
   roomForTwo: boolean;
+  scene: Omit<ComponentProps<typeof ScenePanel>, 'store'>;
   say: (message: ReaderMessage) => void;
   onPanel: (panel: OpenPanel) => void;
   onClose: () => void;
@@ -68,6 +74,9 @@ export function PanelBody({
         isWaiting={isWaiting} soFar={text?.soFar ?? null} onGoTo={onChapter}
       />
     );
+    case 'search': return (
+      <SearchPanel bookId={file.id} document={document} chapters={chapters} isPartial={text?.soFar != null} onGoTo={(locator) => onGoTo(locator, true)} />
+    );
     case 'notes': return (
       <NotesPanel
         items={annotations.map((annotation) => ({ annotation, state: stateOf(annotation) }))}
@@ -83,6 +92,7 @@ export function PanelBody({
         roomForTwo={roomForTwo}
       />
     );
+    case 'scene': return <ScenePanel {...scene} store={sceneFileStore} />;
     case 'about': return document && (
       <>
         {corrections.unfinished.length > 0 && (
@@ -119,6 +129,7 @@ export function PanelBody({
         />
       );
     }
+    case 'define': return <DefineCard word={open.word} onClose={onClose} />;
     case 'correct': {
       const block = document && textBlock(document, open.blockId);
       const correction = corrections.placed?.get(open.blockId)?.[0] ?? null;

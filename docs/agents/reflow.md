@@ -13,11 +13,12 @@ All files are in `apps/web/src/reflow/`.
 | `book-shell.tsx` | The open book in the whole window: bars, notices, one panel, and the text or the original pages of [`original/`](original-view.md). |
 | `reader.tsx` | The text on its pages, and the bar with the place in it. |
 | `reader-toolbar.tsx`, `reader-progress.tsx`, `reader-notices.tsx`, `reader-frame.tsx` | The bars, the notices and the frame. They get values and know nothing about books. |
-| `reader-panels.tsx`, `reader-panel-body.tsx`, `reader-panel-frame.tsx` | Which panels there are, how they are connected with the book, and the column or sheet around them. Parts of other folders are loaded when their panel opens. |
+| `reader-panels.tsx`, `reader-panel-body.tsx`, `reader-panel-frame.tsx` | Which panels there are, how they are connected with the book, and the column or sheet around them. Parts of other folders are loaded when their panel opens, except the search: letters typed right after Ctrl+F need its field at once. |
 | `use-reading-mode.ts` | Original or text, places asked for with `go-to.ts`, jumps, and the way back. |
 | `use-mark-actions.ts`, `use-bookmark.ts`, `use-original-menu.ts`, `use-chapters.ts` | What the menus, the bookmark button and the contents do. |
 | `use-controls.ts`, `use-fullscreen.ts` | Bars that hide, and full screen with a stand-in where the browser has none. |
 | `settings.ts`, `settings-store.ts`, `paper-colours.ts`, `reader-controls.tsx` | The settings and the sizes that follow from them, how they are stored and repaired, contrast, and the panel “Appearance”. The settings page uses the last one too. |
+| `reader-scene.ts`, `storage/scene-files.ts` | The scene of the reader and the files it uses. |
 | `book-file.ts` | `BookFile`, all that the reader needs from a book. `storedFile` works on the storage, `temporaryFile` keeps everything in memory. |
 | `use-book-pdf.ts` | Opens the PDF, asks for a password, and opens the file again when PDF.js holds too much of it. |
 | `use-book-text.ts` | Loads the text or prepares it, with progress, stop, retry and the switch to a newer text. |
@@ -73,7 +74,7 @@ In a long book the advice can come late, when a text without it is already on sc
 
 Whoever left off in the text counts as reading, also when the book was closed while it was prepared. Each choice between text and original answers the advice, and `adviceSeen` in the stored position keeps that. The panel “About this text” goes on giving the reason.
 
-A place that the reader asked for, like a note in the list of all notes, counts as a choice of the text.
+A place that the reader asked for, like a search result, counts as a choice of the text.
 
 ### Reading before the last page is ready
 

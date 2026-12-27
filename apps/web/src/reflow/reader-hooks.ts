@@ -82,7 +82,7 @@ export function useStageSize(stage: RefObject<HTMLElement | null>) {
 /** Keeps the previous pages until the new ones are complete, so the book never goes blank. */
 export function useBookLayout(
   book: OpenBook, host: RefObject<HTMLElement | null>, stage: StageSize | null, isShown: boolean, settings: ReaderSettings,
-  start: { blockIndex: number; offset: number },
+  hasScene: boolean, start: { blockIndex: number; offset: number },
 ) {
   const [layout, setLayout] = useState<BookLayout | null>(null);
   const [state, setState] = useState<'ready' | 'slow' | 'error'>('ready');
@@ -94,7 +94,7 @@ export function useBookLayout(
 
   useEffect(() => {
     if (!stage || !host.current || !isShown) return;
-    const wanted = [stage.width, stage.height, moves].join();
+    const wanted = [stage.width, stage.height, hasScene, moves].join();
     if (laidOut.current?.wanted === wanted && laidOut.current.book === book) {
       setState('ready');
       return;
@@ -105,7 +105,7 @@ export function useBookLayout(
     layoutDocument({
       document: book.document,
       host: host.current,
-      geometry: bookGeometry(stage.width, stage.height, settings),
+      geometry: bookGeometry(stage.width, stage.height, settings, hasScene),
       settings,
       facts: book.facts,
       signal,
@@ -133,7 +133,7 @@ export function useBookLayout(
       controller.abort();
     };
     // `moves` stands for the settings. Paper and motion are not in it, because they do not move any text.
-  }, [book, host, stage, isShown, moves]);
+  }, [book, host, stage, isShown, moves, hasScene]);
 
   return { layout, state };
 }

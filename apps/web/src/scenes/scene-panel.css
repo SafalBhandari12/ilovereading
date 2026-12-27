@@ -1,0 +1,407 @@
+/* The panel uses the tokens of the app: --line, --text, --text-muted, --accent, --surface-raised and --danger. */
+.scene-panel {
+  display: grid;
+  gap: 1.25rem;
+  min-inline-size: 0;
+}
+
+.scene-group {
+  display: grid;
+  gap: .6rem;
+  min-inline-size: 0;
+  margin: 0;
+}
+
+/* Long names must not make a column wider than the panel. */
+.scene-panel,
+.scene-group,
+.scene-files,
+.scene-presets,
+.scene-panel ul {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.scene-group + .scene-group {
+  padding-block-start: 1.1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.scene-panel h4,
+.scene-panel p,
+.scene-panel ul {
+  margin: 0;
+  padding: 0;
+}
+
+.scene-panel h4 {
+  font-size: .9375rem;
+}
+
+.scene-panel fieldset {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.scene-hidden {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.scene-panel .scene-hint {
+  color: var(--text-muted);
+  font-size: .875rem;
+}
+
+.scene-panel .scene-message:empty,
+.scene-panel [role='status']:empty {
+  display: none;
+}
+
+.scene-panel .scene-message {
+  font-size: .875rem;
+}
+
+.scene-panel [data-problem] {
+  color: var(--danger);
+}
+
+.scene-preview {
+  display: block;
+  aspect-ratio: 16 / 10;
+  border-radius: calc(var(--radius) - 1px);
+  overflow: clip;
+}
+
+.scene-preview img {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  /* Alternative text is empty, so a missing preview shows its colours only. */
+  color: transparent;
+}
+
+/* Cards */
+
+.scene-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+}
+
+.scene-card {
+  display: grid;
+  gap: .4rem;
+  padding: .3rem .3rem .5rem;
+  text-align: center;
+  font-size: .9375rem;
+}
+
+.scene-panel button[aria-pressed='true'] {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.scene-card[aria-pressed='true'] {
+  font-weight: 600;
+}
+
+/* Choices. The radio button itself stays in place for keyboard, touch and screen readers, under its label. */
+
+.scene-pictures,
+.scene-lights {
+  display: grid;
+  gap: .5rem;
+}
+
+.scene-pictures {
+  grid-template-columns: repeat(auto-fill, minmax(5.4rem, 1fr));
+}
+
+.scene-lights {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.scene-pictures label,
+.scene-lights label {
+  position: relative;
+  display: grid;
+  align-content: start;
+  gap: .25rem;
+  min-inline-size: 0;
+  padding: .2rem .2rem .3rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: var(--text-muted);
+  font-size: .8125rem;
+  line-height: 1.25;
+  text-align: center;
+  cursor: pointer;
+}
+
+.scene-pictures label > span:last-child {
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.scene-pictures input,
+.scene-lights input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.scene-pictures label:hover,
+.scene-lights label:hover {
+  border-color: var(--line);
+}
+
+.scene-pictures label:has(:checked),
+.scene-lights label:has(:checked) {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.scene-pictures label:has(:focus-visible),
+.scene-lights label:has(:focus-visible),
+.scene-add:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.scene-preview-none,
+.scene-swatch[data-tint='none'] {
+  box-sizing: border-box;
+  border: 1px solid var(--text-muted);
+  background: linear-gradient(to top left, transparent calc(50% - .5px), var(--text-muted) calc(50% - .5px) calc(50% + .5px), transparent calc(50% + .5px)) !important;
+}
+
+.scene-swatch {
+  justify-self: center;
+  inline-size: 2rem;
+  block-size: 2rem;
+  border: 1px solid var(--text-muted);
+  border-radius: 50%;
+}
+
+.scene-sounds {
+  display: grid;
+}
+
+.scene-sounds label,
+.scene-check {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  min-block-size: 2.25rem;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.scene-panel :is(.scene-sounds, .scene-check) input {
+  flex: none;
+  inline-size: 1.1rem;
+  block-size: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.scene-check:has(:disabled) {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* Sliders and sound */
+
+.scene-slider {
+  display: grid;
+  grid-template-columns: 4.5rem minmax(0, 1fr) 3rem;
+  align-items: center;
+  gap: .5rem;
+}
+
+.scene-slider input {
+  inline-size: 100%;
+  min-block-size: 2.25rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.scene-slider output {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+}
+
+.scene-player {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: .5rem .6rem;
+}
+
+.scene-player button {
+  min-inline-size: 4.25rem;
+}
+
+.scene-player p {
+  font-size: .875rem;
+}
+
+.scene-player p[data-problem] {
+  grid-column: 1 / -1;
+}
+
+/* Files and presets */
+
+.scene-files {
+  display: grid;
+  justify-items: start;
+  gap: .4rem;
+}
+
+.scene-add {
+  position: relative;
+  display: inline-grid;
+  align-items: center;
+  box-sizing: border-box;
+  min-block-size: 2.5rem;
+  padding: .35rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  line-height: 1.2;
+}
+
+.scene-add:hover {
+  border-color: var(--text-muted);
+}
+
+.scene-add[data-disabled] {
+  color: var(--text-muted);
+  border-style: dashed;
+}
+
+.scene-add input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.scene-add input::file-selector-button {
+  inline-size: 100%;
+  block-size: 100%;
+  cursor: pointer;
+}
+
+.scene-panel ul {
+  display: grid;
+  gap: .4rem;
+  inline-size: 100%;
+  list-style: none;
+}
+
+.scene-panel ul:empty {
+  display: none;
+}
+
+.scene-panel li {
+  display: flex;
+  align-items: center;
+  gap: .4rem;
+}
+
+.scene-files li > span,
+.scene-presets .scene-apply {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: start;
+  white-space: nowrap;
+}
+
+.scene-presets {
+  display: grid;
+  gap: .6rem;
+}
+
+.scene-presets form {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: end;
+  gap: .4rem;
+  min-inline-size: 0;
+}
+
+.scene-presets label {
+  display: grid;
+  flex: 1 1 0;
+  gap: .25rem;
+  min-inline-size: 0;
+  font-size: .875rem;
+}
+
+.scene-presets input {
+  box-sizing: border-box;
+  flex: 1 1 0;
+  inline-size: 100%;
+  min-inline-size: 0;
+  font-size: 1rem;
+}
+
+.scene-reset {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  padding-block-start: 1.1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+@media (pointer: coarse), (max-width: 40rem) {
+  .scene-sounds label,
+  .scene-check,
+  .scene-slider input,
+  .scene-add {
+    min-block-size: 2.75rem;
+  }
+}
+
+/* The chosen mark is a colour or a shadow elsewhere, and both are lost here. */
+@media (forced-colors: active) {
+  .scene-panel button[aria-pressed='true'],
+  .scene-pictures label:has(:checked),
+  .scene-lights label:has(:checked) {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+
+  .scene-panel :is(.scene-pictures, .scene-lights) label:has(:focus-visible),
+  .scene-panel button[aria-pressed='true']:focus-visible {
+    outline: 3px double CanvasText;
+    outline-offset: 3px;
+  }
+
+  .scene-swatch,
+  .scene-preview {
+    forced-color-adjust: none;
+  }
+}

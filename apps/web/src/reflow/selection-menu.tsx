@@ -16,6 +16,7 @@ export type MenuActions = {
   onColour: (colour: HighlightColor) => void;
   onNote: () => void;
   onCopy: () => void;
+  onDefine?: (() => void) | undefined;
   onCorrect?: (() => void) | undefined;
   /** Set for a highlight that exists. */
   onRemove?: (() => void) | undefined;
@@ -37,7 +38,7 @@ export function SelectionMenu({ place, actions, ref }: {
   actions: MenuActions;
   ref: RefObject<HTMLDivElement | null>;
 }) {
-  const { colour, onColour, onNote, onCopy, onCorrect, onRemove, hasNote } = actions;
+  const { colour, onColour, onNote, onCopy, onDefine, onCorrect, onRemove, hasNote } = actions;
   const isHighlight = onRemove !== undefined;
 
   useLayoutEffect(() => {
@@ -84,6 +85,7 @@ export function SelectionMenu({ place, actions, ref }: {
       <div className="reflow-menu-row">
         <button type="button" onClick={onNote}>{hasNote ? texts.editNote : texts.addNote}</button>
         <button type="button" onClick={onCopy}>{texts.copy}</button>
+        {onDefine && <button type="button" onClick={onDefine}>{texts.define}</button>}
         {onCorrect && <button type="button" onClick={onCorrect}>{texts.correct}</button>}
       </div>
     </div>

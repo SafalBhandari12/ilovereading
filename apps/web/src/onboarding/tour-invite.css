@@ -1,0 +1,35 @@
+.tour-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-6);
+  margin-block-end: var(--space-5);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-large);
+  background: var(--accent-soft);
+}
+
+.tour-invite > div:first-child {
+  flex: 1 1 18rem;
+}
+
+.tour-invite h3,
+.tour-invite p {
+  margin: 0;
+}
+
+.tour-invite .tour-invite-no {
+  border-color: transparent;
+  background: none;
+}
+
+/* The offer is over, but the tour may still be open inside of it. */
+.tour-invite[data-past] {
+  display: contents;
+}
+
+.tour-invite[data-past] > div:first-child,
+.tour-invite[data-past] .controls > button {
+  display: none;
+}

@@ -4,6 +4,17 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
+# The offline files are checked by their hash, so the host must not change a page on its way.
+/
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/app
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/help
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/privacy
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
+/licences
+  Cache-Control: public, max-age=0, must-revalidate, no-transform
 /assets/*
   Cache-Control: public, max-age=31536000, immutable
 /reader-lab-sw.js

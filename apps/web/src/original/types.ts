@@ -13,6 +13,9 @@ export type OriginalHighlight = {
   hasNote?: boolean | undefined;
 };
 
+/** One box of a search hit. With its words the box is fitted to them. */
+export type OriginalMark = { pageIndex: number; box: NormBox; text?: string | undefined; isCurrent?: boolean | undefined };
+
 /** Somewhere to go. The box is brought into sight. */
 export type OriginalPlace = { pageIndex: number; box?: NormBox | undefined };
 
@@ -40,6 +43,7 @@ export type OriginalViewProps = {
   document?: ReflowDocument | null | undefined;
   /** The stored page, whose recognized words make a scan selectable. A new function is asked again. */
   pageText?: ((pageIndex: number) => Promise<SourcePage | null | undefined>) | undefined;
+  marks?: readonly OriginalMark[] | undefined;
   /** Goes to this place whenever it is another object than before. */
   place?: OriginalPlace | null | undefined;
   /**

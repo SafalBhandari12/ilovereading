@@ -1,6 +1,7 @@
-import { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { readOnce } from '../go-to';
 import { detailsOf } from '../route';
+import { ErrorBoundary } from '../shell/error-boundary';
 import { Icon } from '../shell/icons';
 import type { StorageErrorCode } from '../storage/errors';
 import type { BookHealth } from '../storage/recover';
@@ -41,6 +42,9 @@ function useDetailsId() {
   return id;
 }
 
+const LibrarySearch = lazy(() => import('../search/library-search'));
+const TourInvite = lazy(() => import('../onboarding/tour-invite'));
+
 let isRecoveryRead = false;
 
 export default function LibraryView() {
@@ -77,6 +81,8 @@ export default function LibraryView() {
         <RecoveryNotice recovery={storage.recovery} onDismiss={() => { isRecoveryRead = true; setIsRead(true); keepFocus(); }} />
       )}
       {storage.state === 'ready' && <MissedNotice recovery={storage.recovery} onDone={keepFocus} />}
+      {/* Outside of what changes with the first book, because an open tour is part of it. */}
+      <Suspense fallback={null}><TourInvite /></Suspense>
       <ImportPanel />
       {library.state === 'loading' && <p role="status" className="library-muted">{texts.loading}</p>}
       {library.state === 'failed' && (
@@ -153,6 +159,7 @@ function Shelves({ library, onNoPlace }: { library: ReadyLibrary; onNoPlace: () 
   if (!settings) return null;
   if (books.length === 0) return <>{!items.some(({ state }) => state.step === 'waiting' || state.step === 'working') && <EmptyLibrary />}<LibraryFoot count={0} /></>;
   const isNarrowed = isFiltered(filters);
+  const isSearchingInside = filters.query.trim().length > 1 && !selection;
   const selected = books.filter(({ id }) => selection?.has(id));
   return (
     <>
@@ -162,7 +169,10 @@ function Shelves({ library, onNoPlace }: { library: ReadyLibrary; onNoPlace: () 
         <h2 id="library-all" className={toContinue.length > 0 && !isNarrowed ? undefined : 'visually-hidden'}>{texts.allBooks}</h2>
         <Toolbar settings={settings} collections={collections} tags={tags} onOrganise={() => setDialog('organise')} onSelect={() => setSelection(new Set())} selectButton={selectButton} />
         <p role="status" className={isNarrowed ? 'library-muted' : 'visually-hidden'}>{isNarrowed && texts.found(found.length, books.length)}</p>
-        {found.length === 0 && (
+        {found.length === 0 && isSearchingInside && (
+          <p className="library-none">{texts.nothingFoundOutside} <button type="button" onClick={() => changeFilters(noFilters)}>{texts.showAll}</button></p>
+        )}
+        {found.length === 0 && !isSearchingInside && (
           <div className="library-empty">
             <h3>{texts.nothingFound}</h3>
             <p>{texts.nothingFoundText}</p>
@@ -178,6 +188,14 @@ function Shelves({ library, onNoPlace }: { library: ReadyLibrary; onNoPlace: () 
           ))}
         </ul>
       </section>
+      {isSearchingInside && (
+        <section className="library-inside" aria-labelledby="library-inside">
+          <h2 id="library-inside">{texts.insideBooks}</h2>
+          <ErrorBoundary>
+            <Suspense fallback={<p className="library-muted">{texts.searchingInside}</p>}><LibrarySearch query={filters.query} /></Suspense>
+          </ErrorBoundary>
+        </section>
+      )}
       <LibraryFoot count={books.length} />
       {selection && (
         <div className="library-selection" role="group" aria-label={texts.select}>

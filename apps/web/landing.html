@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Offline Reader: read your PDFs like books</title>
+    <meta name="description" content="Open a PDF and read it as a book, with text that fits your screen. Books, notes and searches stay on your device. Works without a connection." />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f6f7f6" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#131516" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Offline Reader" />
+    <meta property="og:title" content="Read your PDFs like books" />
+    <meta property="og:description" content="Open a PDF and read it as a book, with text that fits your screen. Everything stays on your device." />
+    <meta property="og:image" content="/social-card.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="An open book in Offline Reader" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="./landing/landing.css" />
+  </head>
+  <body>
+    <a class="skip" href="#content">Skip to content</a>
+    <header class="site-head">
+      <a class="site-name" href="/"><img src="/icons/icon.svg" alt="" width="32" height="32" />Offline Reader</a>
+      <nav aria-label="Pages"><a href="/help">Help</a><a href="/privacy">Privacy</a></nav>
+    </header>
+    <main id="content" tabindex="-1" class="site-wide">
+      <section class="hero">
+        <h1>Read your PDFs like books</h1>
+        <p>Open a PDF and its text fits your screen, in the size and on the paper you like. Your books stay on your device, and you can read without a connection.</p>
+        <a class="open" href="/app">Open the reader</a>
+        <p class="hero-note">Runs in your browser. No account.</p>
+        <picture class="picture">
+          <source media="(prefers-color-scheme: dark) and (max-width: 40rem)" srcset="./landing/pictures/reader-phone-dark.webp" width="780" height="1100" />
+          <source media="(max-width: 40rem)" srcset="./landing/pictures/reader-phone-light.webp" width="780" height="1100" />
+          <source media="(prefers-color-scheme: dark)" srcset="./landing/pictures/reader-dark.webp" width="1600" height="1000" />
+          <img src="./landing/pictures/reader-light.webp" alt="A novel open in the reader, with two pages side by side." width="1600" height="1000" fetchpriority="high" />
+        </picture>
+      </section>
+
+      <section class="show">
+        <div>
+          <h2>The original page is always there</h2>
+          <p>The book view sets the text anew, so nobody has to zoom into two narrow columns. Scanned pages are read with text recognition on your device.</p>
+          <p>Tables, formulas or a page that came out wrong? Switch to the page as it was printed.</p>
+        </div>
+        <picture class="picture">
+          <source media="(prefers-color-scheme: dark)" srcset="./landing/pictures/original-dark.webp" />
+          <img src="./landing/pictures/original-light.webp" alt="A paper with two columns, shown as its original page." width="1200" height="840" loading="lazy" />
+        </picture>
+      </section>
+
+      <section class="show show-turned">
+        <div>
+          <h2>All your books in one place</h2>
+          <p>The library finds titles and covers, remembers your place in each book and lets you sort them into collections.</p>
+          <p>One search looks through the words of all of them.</p>
+        </div>
+        <picture class="picture">
+          <source media="(prefers-color-scheme: dark)" srcset="./landing/pictures/library-dark.webp" />
+          <img src="./landing/pictures/library-light.webp" alt="The library with several books and their covers." width="1200" height="600" loading="lazy" />
+        </picture>
+      </section>
+
+      <section class="show show-tall">
+        <div>
+          <h2>A quiet place to read</h2>
+          <p>Put a rainy evening or a library around the page, with sound if you like. Or leave it plain.</p>
+          <p>Highlight a sentence, write a note, or look up an English word without leaving the page.</p>
+        </div>
+        <picture class="picture">
+          <img src="./landing/pictures/scene-phone.webp" alt="A book on a phone, with a rainy window around the page." width="780" height="1400" loading="lazy" />
+        </picture>
+      </section>
+
+      <div class="facts">
+        <section>
+          <h2>What stays with you</h2>
+          <ul>
+            <li>Your PDFs, highlights, notes and reading time are kept in this browser. They are not uploaded.</li>
+            <li>There is no account, no advertising and no analytics.</li>
+          </ul>
+          <p><a href="/privacy">How privacy works here</a></p>
+        </section>
+        <section>
+          <h2>What it cannot do yet</h2>
+          <ul>
+            <li>Text recognition and the dictionary know English only.</li>
+            <li>Slides, forms and complicated layouts are better read as original pages.</li>
+            <li>Devices are not kept in step. Each one has its own library.</li>
+            <li>A browser can delete what a site has stored. Keep your PDFs.</li>
+          </ul>
+          <p><a href="/help">Read the help</a></p>
+        </section>
+      </div>
+
+      <section class="last">
+        <h2>Bring a PDF, or try a sample</h2>
+        <p>The first start needs a connection. After you save the app, it works without one.</p>
+        <a class="open" href="/app">Open the reader</a>
+      </section>
+    </main>
+    <footer class="site-foot"><a href="/help">Help</a><a href="/privacy">Privacy</a><a href="/licences">Licences</a></footer>
+  </body>
+</html>

@@ -197,7 +197,8 @@
 
 /* Marks lie between the picture and the text, so they take no clicks and no selection away. */
 
-.original-highlight {
+.original-highlight,
+.original-found {
   position: absolute;
   mix-blend-mode: multiply;
   pointer-events: none;
@@ -231,6 +232,18 @@
   block-size: .55rem;
   border-radius: 50%;
   background: #8a5a00;
+}
+
+.original-found {
+  margin: -1px -2px;
+  padding: 1px 2px;
+  border-radius: 2px;
+  background: #ffd3a1;
+}
+
+.original-found[data-current] {
+  outline: 2px solid #a34700;
+  background: #ffb35c;
 }
 
 /* The text over the picture. PDF.js writes its sizes and turns into these variables. */

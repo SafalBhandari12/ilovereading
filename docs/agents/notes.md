@@ -25,6 +25,8 @@
 - `useLiveField(stored, clean)` in `live-field.ts` is the rule for every form that changes a stored record, and `useUnfinished` in `unfinished-text.ts` keeps what is typed. Use both for a new form.
 - Changes are announced as `annotations`, `corrections`, `correction-drafts` (not in the text yet) and `progress`, with `isDeleted` when the history was deleted. Listen with `onAnyChange`, because the reader stays open behind the other views.
 
+**Search.** The index has to be built from `applyCorrections(extracted, corrections).document`. Rebuild it on a change of kind `corrections`. The number of corrections and the latest `updatedAt` together tell whether an index is out of date, because `updatedAt` always goes up, also with an undo. `sourceKey` in `storage/search-records.ts` does this. Block ids do not change, so only the passages of the corrected blocks differ.
+
 **Preferences used.** `reading-time` holds `{ idleMinutes }`. `book:<id>:note:<annotation id or new>` holds unfinished text, `book:<id>:correction:drafts` the unfinished corrections, and `book:<id>:note:missing` the ids without a place. All of `book:<id>:` belongs to the book and goes with it.
 
 ## Tests

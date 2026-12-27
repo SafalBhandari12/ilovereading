@@ -1,0 +1,414 @@
+/*
+ * The scene behind the book. All positions are shares of the picture, so moving parts stay on their
+ * lamp or window whatever the size of the reading area.
+ */
+.scene-host {
+  position: relative;
+  isolation: isolate;
+}
+
+.scene-backdrop {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  container-type: size;
+  overflow: clip;
+  background: var(--scene-fallback);
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Covers the area like object-fit: cover does. Moving parts are placed inside. */
+.scene-frame {
+  --shape: 1.6;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 50%;
+  inline-size: max(100cqw, 100cqh * var(--shape));
+  aspect-ratio: var(--shape);
+  translate: -50% -50%;
+  container-type: size;
+  overflow: clip;
+}
+
+.scene-frame[data-shape='tall'] {
+  --shape: .5556;
+}
+
+.scene-frame[data-shape='own'] {
+  inline-size: 100%;
+  block-size: 100%;
+  aspect-ratio: auto;
+}
+
+.scene-frame > *,
+.scene-dim {
+  position: absolute;
+}
+
+.scene-frame > img {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: cover;
+  opacity: 0;
+}
+
+/* Invisible until it is complete. A picture that fails leaves the fallback colours. */
+.scene-frame > img[data-loaded] {
+  opacity: 1;
+  transition: opacity .5s;
+}
+
+.scene-tint,
+.scene-dim {
+  inset: 0;
+  background: var(--scene-tint);
+  opacity: calc(var(--scene-strength) * .5);
+  /* Works like a coloured lamp: it lifts its own colour and holds back the others. */
+  mix-blend-mode: hard-light;
+}
+
+.scene-tint[data-tint='none'] {
+  display: none;
+}
+
+/* Warm and cool light also lift the picture a little from above. */
+.scene-tint:not([data-tint='dusk'])::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(80% 75% at 50% 0, var(--scene-tint), transparent);
+  opacity: .35;
+}
+
+.scene-tint[data-tint='dusk'] {
+  opacity: calc(var(--scene-strength) * .85);
+  mix-blend-mode: normal;
+}
+
+.scene-dim {
+  background: #06070a;
+  opacity: var(--scene-dim);
+  mix-blend-mode: normal;
+}
+
+/* Text that stands on the scene brings its own ground. */
+.scene-plate {
+  padding: .5rem .85rem;
+  border-radius: var(--radius, .375rem);
+  background: color-mix(in srgb, var(--surface-raised) 92%, transparent);
+  color: var(--text);
+}
+
+/* Moving parts */
+
+.scene-glow {
+  --size: 40cqh;
+  inset-block-start: calc(var(--y) - var(--size) / 2);
+  inset-inline-start: calc(var(--x) - var(--size) / 2);
+  inline-size: var(--size);
+  block-size: var(--size);
+  background: radial-gradient(closest-side, var(--color), transparent);
+  opacity: .3;
+  animation: scene-breathe 9s ease-in-out infinite;
+}
+
+@keyframes scene-breathe {
+  50% { opacity: .75; }
+}
+
+.scene-glow[data-light='candle'] {
+  --x: 88%;
+  --y: 85%;
+  --size: 58cqh;
+  --color: rgb(255 158 78 / .34);
+  animation: scene-flicker 7s ease-in-out infinite;
+}
+
+@keyframes scene-flicker {
+  0%, 100% { opacity: .5; }
+  11% { opacity: .72; }
+  19% { opacity: .58; }
+  34% { opacity: .85; }
+  46% { opacity: .55; }
+  53% { opacity: .68; }
+  71% { opacity: .42; }
+  83% { opacity: .78; }
+}
+
+.scene-panes {
+  inset: 0;
+  clip-path: polygon(0 0, 1.4% 2.4%, 32.7% 2.4%, 32.7% 31%, 1.4% 31%, 1.4% 2.4%, 0 0, 0 0, 33.9% 2.4%, 66% 2.4%, 66% 31%, 33.9% 31%, 33.9% 2.4%, 0 0, 0 0, 67.2% 2.4%, 98.6% 2.4%, 98.6% 31%, 67.2% 31%, 67.2% 2.4%, 0 0, 0 0, 1.4% 32.8%, 32.7% 32.8%, 32.7% 81%, 1.4% 81%, 1.4% 32.8%, 0 0, 0 0, 33.9% 32.8%, 66% 32.8%, 66% 81%, 33.9% 81%, 33.9% 32.8%, 0 0, 0 0, 67.2% 32.8%, 98.6% 32.8%, 98.6% 81%, 67.2% 81%, 67.2% 32.8%, 0 0);
+}
+
+.scene-rainfall {
+  position: absolute;
+  inset: -100% -10% 0;
+  fill: none;
+  stroke: #cbd8ee;
+  stroke-linecap: round;
+  rotate: 4deg;
+  animation: scene-fall 1.25s linear infinite;
+}
+
+.scene-rainfall svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 50%;
+}
+
+.scene-rainfall[data-depth='far'] {
+  opacity: .14;
+  animation-duration: 1.9s;
+}
+
+.scene-rainfall[data-depth='near'] {
+  opacity: .2;
+}
+
+/* The drawing holds the same rain twice, so half its height is one turn. */
+@keyframes scene-fall {
+  to { transform: translateY(50%); }
+}
+
+.scene-drop {
+  inset-block-start: var(--y);
+  inset-inline-start: var(--x);
+  inline-size: 1.15cqh;
+  block-size: 1.6cqh;
+  border-radius: 50% 50% 48% 48% / 58% 58% 42% 42%;
+  background:
+    radial-gradient(circle at 34% 26%, rgb(255 255 255 / .8), transparent 24%),
+    linear-gradient(rgb(20 26 44 / .62), rgb(120 132 160 / .5) 58%, rgb(232 206 178 / .72));
+  opacity: 0;
+  animation: scene-run 24s linear var(--delay) infinite;
+}
+
+.scene-drop::before {
+  content: '';
+  position: absolute;
+  inset: auto 24% 80%;
+  block-size: 11cqh;
+  background: linear-gradient(transparent, rgb(30 38 60 / .3));
+  border-radius: 1cqh;
+}
+
+/* A drop waits, slides, catches on the glass and slides on. */
+@keyframes scene-run {
+  0% { transform: scale(.3); opacity: 0; }
+  12% { transform: scale(1); opacity: .9; }
+  30% { transform: translateY(.6cqh); }
+  35% { transform: translateY(8cqh); }
+  52% { transform: translateY(8.8cqh); }
+  58% { transform: translateY(16cqh); }
+  63% { transform: translateY(16.6cqh); opacity: .9; }
+  70% { transform: translateY(23cqh); opacity: 0; }
+  100% { transform: translateY(23cqh); opacity: 0; }
+}
+
+.scene-steam {
+  inset-block-start: 68%;
+  inset-inline-start: 10.8%;
+  inline-size: 5cqh;
+  block-size: 14cqh;
+  background: radial-gradient(closest-side, rgb(214 220 236 / .34), transparent);
+  opacity: 0;
+  transform-origin: 50% 100%;
+  animation: scene-rise 8s ease-out infinite;
+}
+
+.scene-steam[data-second] {
+  margin-inline-start: 1.4cqh;
+  animation-delay: -4s;
+}
+
+@keyframes scene-rise {
+  0% { transform: translateY(5cqh) scale(.6, .5); opacity: 0; }
+  35% { opacity: .75; }
+  100% { transform: translate(1.6cqh, -7cqh) scale(1.35, 1.2) rotate(6deg); opacity: 0; }
+}
+
+.scene-glow[data-light='ceiling'] {
+  --x: 50%;
+  --y: 22%;
+  --size: 92cqh;
+  --color: rgb(255 176 92 / .2);
+  animation-duration: 13s;
+}
+
+.scene-glow[data-light='desk'] {
+  --x: 11.9%;
+  --y: 73%;
+  --size: 62cqh;
+  --color: rgb(255 190 110 / .26);
+  animation-duration: 11s;
+  animation-delay: -4s;
+}
+
+.scene-specks {
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.scene-dust,
+.scene-dust-slow {
+  fill: #ffe6b8;
+  animation: scene-float 23s ease-in-out infinite alternate;
+}
+
+.scene-dust-slow {
+  animation-duration: 37s;
+  animation-direction: alternate-reverse;
+}
+
+@keyframes scene-float {
+  0% { transform: translate(-2.5cqh, 3cqh); opacity: .1; }
+  30% { opacity: .6; }
+  60% { opacity: .2; }
+  100% { transform: translate(3cqh, -4cqh); opacity: .55; }
+}
+
+.scene-beam {
+  inset-block-start: -22%;
+  inset-inline-start: 74%;
+  inline-size: 16cqh;
+  block-size: 120%;
+  background: linear-gradient(90deg, transparent, rgb(255 240 176 / .5) 40%, rgb(255 240 176 / .26) 62%, transparent);
+  mask-image: linear-gradient(transparent 12%, #000 34%, transparent 88%);
+  rotate: 27deg;
+  transform-origin: 50% 0;
+  opacity: .05;
+  animation: scene-beam 17s ease-in-out infinite;
+}
+
+.scene-beam[data-beam='2'] {
+  inline-size: 9cqh;
+  rotate: 35deg;
+  animation-duration: 13s;
+  animation-delay: -6s;
+}
+
+.scene-beam[data-beam='3'] {
+  inline-size: 22cqh;
+  rotate: 17deg;
+  animation-duration: 23s;
+  animation-delay: -11s;
+}
+
+@keyframes scene-beam {
+  50% { transform: rotate(-2deg); opacity: .6; }
+}
+
+.scene-mist {
+  inset-block-start: 52%;
+  inset-inline: -25%;
+  block-size: 22%;
+  background:
+    radial-gradient(30% 50% at 24% 56%, var(--mist), transparent),
+    radial-gradient(34% 40% at 58% 44%, var(--mist), transparent),
+    radial-gradient(24% 46% at 84% 60%, var(--mist), transparent);
+  --mist: rgb(226 236 196 / .34);
+  opacity: .55;
+  animation: scene-mist 46s ease-in-out infinite alternate;
+}
+
+@keyframes scene-mist {
+  from { transform: translateX(-9%); }
+  to { transform: translateX(9%); opacity: 1; }
+}
+
+.scene-backdrop[data-scene='midnight'] .scene-mist {
+  --mist: rgb(120 150 196 / .22);
+  /* Between the trees close to the viewer, never in front of them. */
+  inset-inline: 14% 12%;
+  inset-block-start: 58%;
+  block-size: 13%;
+  background-size: 92% 100%;
+  background-repeat: no-repeat;
+  background-position: 50% 0;
+}
+
+/* Extra stars above the hills only. They come and go very slowly. */
+.scene-stars,
+.scene-stars-late {
+  block-size: 48%;
+  fill: #dfe8ff;
+  opacity: .1;
+  animation: scene-breathe 7s ease-in-out infinite;
+}
+
+.scene-stars-late {
+  animation-duration: 11s;
+  animation-delay: -5s;
+}
+
+.scene-glow[data-light='moon'] {
+  --x: 88.5%;
+  --y: 20%;
+  --size: 78cqh;
+  --color: rgb(140 176 230 / .24);
+  animation-duration: 15s;
+}
+
+.scene-glow[data-light='cabin'] {
+  --x: 17%;
+  --y: 65%;
+  --size: 13cqh;
+  --color: rgb(255 170 92 / .4);
+  animation: scene-flicker 9s ease-in-out infinite;
+}
+
+/* The portrait pictures are composed differently. */
+
+[data-shape='tall'] .scene-panes {
+  clip-path: polygon(0 0, 2.8% 1.7%, 48.9% 1.7%, 48.9% 30%, 2.8% 30%, 2.8% 1.7%, 0 0, 0 0, 51% 1.7%, 97.2% 1.7%, 97.2% 30%, 51% 30%, 51% 1.7%, 0 0, 0 0, 2.8% 31.3%, 48.9% 31.3%, 48.9% 85.8%, 2.8% 85.8%, 2.8% 31.3%, 0 0, 0 0, 51% 31.3%, 97.2% 31.3%, 97.2% 85.8%, 51% 85.8%, 51% 31.3%, 0 0);
+}
+
+/* These would run behind the wooden bars of the narrow window. */
+[data-shape='tall'] .scene-drop:nth-of-type(3n) {
+  display: none;
+}
+
+[data-shape='tall'] .scene-drop {
+  inline-size: .8cqh;
+  block-size: 1.1cqh;
+}
+
+[data-shape='tall'] .scene-steam {
+  inset-block-start: 76%;
+  inset-inline-start: 13%;
+  inline-size: 3.4cqh;
+  block-size: 9cqh;
+}
+
+[data-shape='tall'] .scene-glow[data-light='candle'] { --x: 84%; --y: 88%; --size: 40cqh; }
+[data-shape='tall'] .scene-glow[data-light='ceiling'] { --x: 50%; --y: 17%; --size: 60cqh; }
+[data-shape='tall'] .scene-glow[data-light='desk'] { --x: 15.7%; --y: 65%; --size: 40cqh; }
+[data-shape='tall'] .scene-glow[data-light='moon'] { --x: 79%; --y: 11.5%; --size: 46cqh; }
+[data-shape='tall'] .scene-glow[data-light='cabin'] { --x: 27%; --y: 67%; --size: 10cqh; }
+[data-shape='tall'] .scene-beam { inset-inline-start: 72%; }
+
+/* The page may leave out moving parts itself. This also covers the moment before it knows. */
+@media (prefers-reduced-motion: reduce) {
+  .scene-frame > :not(img, .scene-tint) {
+    display: none;
+  }
+
+  .scene-frame > img[data-loaded] {
+    transition: none;
+  }
+}
+
+/* High-contrast colours of the device replace the picture. */
+@media (forced-colors: active) {
+  .scene-backdrop {
+    display: none;
+  }
+}
+
+@media print {
+  .scene-backdrop {
+    display: none;
+  }
+}

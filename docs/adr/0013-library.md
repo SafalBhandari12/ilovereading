@@ -20,7 +20,7 @@
 
 **One read.** The list reads the books, details, coverage, positions, collections and tags in one transaction, so it never shows half of a change. A book whose records did not change keeps its object and is not drawn again.
 
-**Search** compares title, author, collections and tags after folding case and accents. It does not look into the books.
+**Search** compares title, author, collections and tags after folding case and accents. Words inside the books belong to the search folder. The library passes its query on and shows the answer below its own.
 
 **The way back.** The list remembers the book it was left for, and where that book stood in the window. Coming back from the details puts it at the same height with the focus on it. After a deletion the next book takes that place. After reading, the list only keeps its scroll position, because the book may stand elsewhere in it now. The book has the focus when it can be seen, and otherwise the view.
 
@@ -33,7 +33,7 @@ Files are copied one after another, because two copies at once only compete for 
 ADR 0010 did not want this, for two reasons. Both are answered now: a book with a password is never opened, and the work gives way to the reader.
 
 - **One tab** holds the lock `reader-background` and works for all. It tells the others how far it is, what failed and what was asked for, and a new tab asks it for that. A wish such as "Prepare now" goes to every tab, because any of them can take over the work when the first one is closed. Every tab reads the switch when it starts, and shows it only after that.
-- **First** title, author and cover of each new book, which takes a moment. **Then** the text of one book after another, in the order they were added. A better text for a book that already has one comes last.
+- **First** title, author and cover of each new book, which takes a moment. **Then** the text of one book after another, in the order they were added. A better text for a book that already has one comes last. A finished text gets its search index at once, so a book can be found without having been opened. When all texts are there, books without a current search index get one, under the same rules.
 - **It gives way.** In every tab, texts wait while books are being added, while a reader prepares its open book, and until 10 seconds after the last touch in an open book. A tab that reads holds the shared lock `reader-reading`, one that adds files `reader-adding`. The working tab waits for the lock, so it goes on at once when it is free. The browser frees the locks of a tab that ends. A tab in the background, or with a book that nobody touches, holds none. A text in progress stops at the next page, and each finished page is stored, so this costs at most one page.
 - **It does not end the app twice.** Before each piece of work a marker is stored, and removed afterwards. If a book ends the app three times at the same place, it is left alone, and its card and its details say so. A tab that is closed, reloaded or put in the background says nothing about the book, so it does not count. That is noted in `localStorage`, because a page that is closed has no time for the database. Asking for it by hand still works.
 - **It can be switched off.** Titles and covers are still found then.

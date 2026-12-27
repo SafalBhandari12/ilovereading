@@ -41,6 +41,10 @@ export async function getDetails(bookId: string): Promise<BookDetails | undefine
   return result((await libraryDatabase()).transaction('details').objectStore('details').get(bookId));
 }
 
+export async function getAllDetails(): Promise<BookDetails[]> {
+  return result((await libraryDatabase()).transaction('details').objectStore('details').getAll());
+}
+
 /** Changes the details of one book inside the caller's transaction, which needs `books` and `details`. */
 export async function updateDetails(
   transaction: IDBTransaction, bookId: string, change: (details: BookDetails) => Partial<BookDetails>,

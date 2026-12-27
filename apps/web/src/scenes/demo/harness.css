@@ -1,0 +1,18 @@
+/* A stand-in for the reader: a bar, a desk with a mock book, and the panel. Not part of the product. */
+body { overflow: hidden; }
+.demo { display: grid; grid-template-rows: auto minmax(0, 1fr); block-size: 100dvh; }
+.demo-bar { display: flex; align-items: center; justify-content: space-between; gap: .5rem; padding: .4rem .75rem; border-block-end: 1px solid var(--line); background: var(--surface-raised); }
+.demo-bar button { min-block-size: 2.25rem; }
+.demo-desk { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; overflow: clip; min-block-size: 0; background: #e7e3d9; }
+.demo[data-dark] .demo-desk { background: #121314; }
+.demo-book { display: grid; grid-template: minmax(0, 1fr) / 1fr 1fr; overflow: visible; inline-size: min(76%, 66rem); block-size: min(88%, 46rem); background: #fdfcf8; color: #26231e; box-shadow: -3px 0 0 #cfc8b8, 4px 0 0 #cfc8b8, 0 1.2rem 3rem rgb(0 0 0 / .45), 0 0 1.5rem rgb(0 0 0 / .3); }
+.demo[data-dark] .demo-book { background: #1e1f21; color: #d9d5cb; box-shadow: -3px 0 0 #3a3b3f, 4px 0 0 #3a3b3f, 0 1.2rem 3rem rgb(0 0 0 / .6); }
+.demo-book > div { padding: clamp(1.25rem, 6%, 3.5rem); overflow: hidden; font: 1.05rem/1.6 Georgia, serif; }
+.demo-book > div:first-child { background: linear-gradient(to left, rgb(60 50 30 / .16), rgb(60 50 30 / .05) .75rem, transparent 2.75rem); }
+.demo-book > div:last-child { background: linear-gradient(to right, rgb(60 50 30 / .16), rgb(60 50 30 / .05) .75rem, transparent 2.75rem); }
+.demo-book p { margin: 0; text-indent: 1.5em; }
+.demo-panel { position: absolute; z-index: 3; inset-block-start: 3.75rem; inset-inline-end: .75rem; box-sizing: border-box; inline-size: min(22rem, 100% - 1.5rem); max-block-size: calc(100% - 5rem); padding: 1rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface-raised); box-shadow: 0 .75rem 2rem rgb(0 0 0 / .18); overflow: auto; }
+.demo-panel h3 { margin: 0 0 .75rem; }
+@media (max-width: 64rem) { .demo-book { grid-template-columns: 1fr; inline-size: min(72%, 40rem); } .demo-book > div:last-child { display: none; } }
+@media (max-width: 40rem) { .demo-book { inline-size: 86%; block-size: 84%; } .demo-panel { inset: auto 0 0; inline-size: 100%; max-block-size: 80%; } }
+@media (forced-colors: active) { .demo-book { border: 1px solid CanvasText; } }

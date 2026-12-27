@@ -1,27 +1,32 @@
 import type { Locator } from './document/model';
 import { bookHash } from './route';
 
-/** A place that another part of the app wants to show. In memory only, so no address says what was read. */
-let wanted: { bookId: string; locator: Locator } | null = null;
+/** A place another part of the app wants to show. In memory only, so no address says what was read. */
+export type WantedPlace = {
+  locator: Locator;
+  /** The words of a search result, which are marked at their place. */
+  isMatch: boolean;
+};
+let wanted: WantedPlace & { bookId: string } | null = null;
 /** A PDF to read without storing it. */
 let unstored: File | null = null;
 const placeListeners = new Set<() => void>();
 const fileListeners = new Set<() => void>();
 
-/** Opens a book at a place, for example from a note. */
-export function goToPlace(bookId: string, locator: Locator) {
-  wanted = { bookId, locator };
+/** Opens a book at a place, for example from a search result or a note. */
+export function goToPlace(bookId: string, locator: Locator, isMatch = false) {
+  wanted = { bookId, locator, isMatch };
   window.location.hash = bookHash(bookId);
   // An open book gets no new address.
   for (const listener of placeListeners) listener();
 }
 
 /** The reader takes the place once. */
-export function takePlace(bookId: string): Locator | null {
+export function takePlace(bookId: string): WantedPlace | null {
   if (wanted?.bookId !== bookId) return null;
-  const { locator } = wanted;
+  const place = wanted;
   wanted = null;
-  return locator;
+  return place;
 }
 
 export function onPlaceWanted(listener: () => void) {

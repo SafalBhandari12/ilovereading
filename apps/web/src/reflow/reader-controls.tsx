@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { createContext, useContext, useId } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { ActionButton } from '../action-button';
 import { appearanceTexts as texts } from './appearance-texts';
@@ -62,9 +62,13 @@ function Toggle({ label, hint, isOn, isDisabled = false, onChange }: {
   );
 }
 
+/** The level below the title around the groups, which is another one on the settings page. */
+const GroupHeading = createContext<'h3' | 'h4'>('h4');
+
 function Group({ title, children }: { title: string; children: ReactNode }) {
   const id = useId();
-  return <section className="reader-group" aria-labelledby={id}><h4 id={id}>{title}</h4>{children}</section>;
+  const Heading = useContext(GroupHeading);
+  return <section className="reader-group" aria-labelledby={id}><Heading id={id}>{title}</Heading>{children}</section>;
 }
 
 /** The reader's own two colours, with a word about how well they can be read. */
@@ -100,11 +104,12 @@ export type AppearanceProps = {
   hasForcedColors: boolean;
   /** Without an open book nobody knows, and the choice stays free. */
   roomForTwo?: boolean;
+  groupHeading?: 'h3' | 'h4';
 };
 
 /** How the text, the paper and the page turn look. Also used on the settings page, where it is about all books. */
 export function Appearance({
-  settings, onChange, onReset, isOwn = false, onOwn = null, prefersReducedMotion, hasForcedColors, roomForTwo = true,
+  settings, onChange, onReset, isOwn = false, onOwn = null, prefersReducedMotion, hasForcedColors, roomForTwo = true, groupHeading = 'h4',
 }: AppearanceProps) {
   const step = sizes.findIndex((size) => size === settings.size);
   const resize = (offset: number) => {
@@ -115,6 +120,7 @@ export function Appearance({
   const fonts = families.filter((family) => family !== 'easy' || easy !== null || settings.family === 'easy');
   const hasTurns = settings.layout !== 'scroll' && !prefersReducedMotion;
   return (
+    <GroupHeading value={groupHeading}>
     <div className="reader-appearance">
       {onOwn && <Toggle label={texts.scope} hint={isOwn ? texts.scopeHint : texts.scopeOffHint} isOn={isOwn} onChange={onOwn} />}
 
@@ -188,5 +194,6 @@ export function Appearance({
 
       <button type="button" className="reader-reset" onClick={onReset}>{isOwn ? texts.resetBook : texts.reset}</button>
     </div>
+    </GroupHeading>
   );
 }

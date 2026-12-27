@@ -1,7 +1,11 @@
 import { findRecord, isShardText, parseManifest } from './pack-format.ts';
 import type { PackManifest, PackRecord, PackShard } from './pack-format.ts';
 
-export type MissingReason = 'not-found' | 'unreachable';
+/**
+ * `not-saved`: a request would hint at the word, and the reader has not agreed to that. `damaged-copy`: the
+ * same, but there is a saved file that did not pass its check.
+ */
+export type MissingReason = 'not-found' | 'unreachable' | 'not-saved' | 'damaged-copy';
 
 export class PackMissingError extends Error {
   readonly reason: MissingReason;
@@ -25,6 +29,8 @@ export interface PackReaderOptions {
   /** Folder of the pack, with a trailing slash. */
   baseUrl: string;
   manifestSha256: string;
+  /** What is saved on this device. Nothing is asked for as long as one of them is intact. */
+  savedCopies?: (url: string) => Promise<Response[]>;
   fetchFile?: typeof fetch;
   /** Unpacked shards kept in memory. Each is about 130 KB of text. */
   maxShards?: number;
@@ -42,7 +48,7 @@ function gunzip(bytes: ArrayBuffer) {
 }
 
 export function createPackReader({
-  baseUrl, manifestSha256, fetchFile = (...args) => fetch(...args), maxShards = 16,
+  baseUrl, manifestSha256, savedCopies = async () => [], fetchFile = (...args) => fetch(...args), maxShards = 16,
 }: PackReaderOptions) {
   let manifest: Promise<PackManifest> | undefined;
   const shards = new Map<string, Promise<string>>();
@@ -50,12 +56,18 @@ export function createPackReader({
   const damaged = new Set<string>();
 
   async function load(file: string, expected: string) {
+    let hasDamagedCopy = false;
+    for (const copy of await savedCopies(`${baseUrl}${file}`)) {
+      const saved = await copy.arrayBuffer().catch(() => null);
+      if (saved && await sha256(saved) === expected) return saved;
+      hasDamagedCopy = true;
+    }
     let response: Response;
     let bytes: ArrayBuffer;
     try {
       response = await fetchFile(`${baseUrl}${file}`, {
         // Shard names carry their hash. The manifest name is fixed, so revalidate it.
-        cache: damaged.has(file) ? 'reload' : file === 'manifest.json' ? 'no-cache' : 'default',
+        cache: hasDamagedCopy || damaged.has(file) ? 'reload' : file === 'manifest.json' ? 'no-cache' : 'default',
         credentials: 'same-origin',
         mode: 'same-origin',
         redirect: 'error',
@@ -67,7 +79,9 @@ export function createPackReader({
       }
       bytes = await response.arrayBuffer();
     } catch (error) {
-      throw error instanceof PackMissingError ? error : new PackMissingError(file, 'unreachable');
+      const missing = error instanceof PackMissingError ? error : new PackMissingError(file, 'unreachable');
+      if (!hasDamagedCopy) throw missing;
+      throw missing.reason === 'not-saved' ? new PackMissingError(file, 'damaged-copy') : new PackDamagedError(file);
     }
     if (await sha256(bytes) !== expected) {
       damaged.add(file);

@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { pdfAssets } from '../../../build/offline-bundle.ts';
+import { pdfAssets } from '../../../build/pdf-assets.ts';
 
 const root = fileURLToPath(new URL('./', import.meta.url));
 const publicDir = fileURLToPath(new URL('../../../public/', import.meta.url));
@@ -16,7 +16,7 @@ const script = fileURLToPath(new URL('../../../../../scripts/serve.mjs', import.
 
 /** Beside a built app the page is added, so that one server has both. */
 export function buildOriginalDemo(outDir: string) {
-  const isAlone = !existsSync(join(outDir, 'index.html'));
+  const isAlone = !existsSync(join(outDir, 'app.html'));
   return build({
     configFile: false, root, publicDir, logLevel: 'error', plugins: [react(), pdfAssets()],
     build: { outDir, emptyOutDir: isAlone, copyPublicDir: isAlone, rolldownOptions: { input: fileURLToPath(new URL('./harness.html', import.meta.url)) } },
