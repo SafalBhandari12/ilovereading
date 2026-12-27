@@ -1,56 +1,86 @@
 import { useLayoutEffect } from 'react';
-import type { RefObject } from 'react';
-import type { Locator, TextRange } from '../document/model';
-import type { ReaderMenu } from './use-selection';
+import type { KeyboardEvent, RefObject } from 'react';
+import type { HighlightColor } from '../storage/reading';
+import { readerTexts as texts } from './reader-texts';
+import type { MenuPlace } from './use-selection';
 
 const gap = 10;
 const touchHandle = 22;
 
-export function SelectionMenu({ menu, stage, ref, onHighlight, onCopy, onRemove, rangesOf }: {
-  menu: ReaderMenu;
-  stage: RefObject<HTMLElement | null>;
+export const highlightColours: readonly HighlightColor[] = ['yellow', 'green', 'blue', 'pink'];
+
+/** What can be done with selected words or a highlight. */
+export type MenuActions = {
+  /** The first is the one that “Highlight” uses. */
+  colour: HighlightColor;
+  onColour: (colour: HighlightColor) => void;
+  onCopy: () => void;
+  /** Set for a highlight that exists. */
+  onRemove?: (() => void) | undefined;
+};
+
+/** Arrow keys go from button to button, as in any toolbar. */
+function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key];
+  if (!step) return;
+  const buttons = [...event.currentTarget.querySelectorAll('button')];
+  const at = buttons.indexOf(document.activeElement as HTMLButtonElement);
+  buttons[(at + step + buttons.length) % buttons.length]?.focus();
+  event.preventDefault();
+}
+
+export function SelectionMenu({ place, actions, ref }: {
+  place: MenuPlace;
+  actions: MenuActions;
   ref: RefObject<HTMLDivElement | null>;
-  onHighlight: (locator: Locator) => void;
-  onCopy: (ranges: readonly TextRange[]) => void;
-  onRemove: (id: string) => void;
-  rangesOf: (id: string) => readonly TextRange[];
 }) {
-  const { place } = menu;
+  const { colour, onColour, onCopy, onRemove } = actions;
+  const isHighlight = onRemove !== undefined;
 
   useLayoutEffect(() => {
-    const area = stage.current;
     const box = ref.current;
-    if (!area || !box) return;
+    if (!box) return;
     const { offsetWidth: width, offsetHeight: height } = box;
-    const left = Math.min(Math.max(gap, place.left - width / 2), area.clientWidth - width - gap);
+    const { clientWidth, clientHeight } = document.documentElement;
+    const left = Math.min(Math.max(gap, place.left - width / 2), clientWidth - width - gap);
     const above = place.top - height - gap;
     const below = place.bottom + gap + (place.isTouch ? touchHandle : 0);
-    const fitsBelow = below + height <= area.clientHeight - gap;
+    const fitsBelow = below + height <= clientHeight - gap;
     // Touch browsers draw their own menu above the selection.
     const isAbove = place.isTouch ? !fitsBelow : above >= gap;
-    const top = Math.min(Math.max(gap, isAbove ? above : below), area.clientHeight - height - gap);
-    box.style.insetInlineStart = `${area.offsetLeft + left}px`;
-    box.style.insetBlockStart = `${area.offsetTop + top}px`;
-  }, [place, ref, stage]);
+    const top = Math.min(Math.max(gap, isAbove ? above : below), clientHeight - height - gap);
+    box.style.insetInlineStart = `${left}px`;
+    box.style.insetBlockStart = `${top}px`;
+  }, [place, ref, isHighlight]);
 
+  const others = isHighlight ? highlightColours : highlightColours.filter((other) => other !== colour);
   return (
     <div
-      ref={ref} className="reflow-menu" role="toolbar"
-      aria-label={menu.kind === 'selection' ? 'Selected text' : 'Highlight'}
+      ref={ref} className="reflow-menu" role="toolbar" aria-label={isHighlight ? texts.highlight : texts.selected}
       // Keeps the text selected while a button is pressed.
-      onMouseDown={(event) => event.preventDefault()}
+      onMouseDown={(event) => event.preventDefault()} onKeyDown={moveFocus}
     >
-      {menu.kind === 'selection' ? (
-        <>
-          <button type="button" onClick={() => onHighlight(menu.locator)}>Highlight</button>
-          <button type="button" onClick={() => onCopy(menu.locator.ranges)}>Copy</button>
-        </>
-      ) : (
-        <>
-          <button type="button" onClick={() => onRemove(menu.id)}>Remove highlight</button>
-          <button type="button" onClick={() => onCopy(rangesOf(menu.id))}>Copy</button>
-        </>
-      )}
+      <div className="reflow-menu-row">
+        {!isHighlight && (
+          <button type="button" className="reflow-menu-main" onClick={() => onColour(colour)}>
+            <span className="reflow-swatch" data-color={colour} aria-hidden="true" />{texts.highlight}
+          </button>
+        )}
+        <div role="group" aria-label={texts.colour} className="reflow-swatches">
+          {others.map((other) => (
+            <button
+              key={other} type="button" aria-label={texts.colours[other]} title={texts.colours[other]}
+              aria-pressed={isHighlight ? other === colour : undefined} onClick={() => onColour(other)}
+            >
+              <span className="reflow-swatch" data-color={other} />
+            </button>
+          ))}
+        </div>
+        {isHighlight && <button type="button" onClick={onRemove}>{texts.removeHighlight}</button>}
+      </div>
+      <div className="reflow-menu-row">
+        <button type="button" onClick={onCopy}>{texts.copy}</button>
+      </div>
     </div>
   );
 }

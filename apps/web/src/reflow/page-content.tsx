@@ -150,6 +150,7 @@ function textClass(blocks: readonly Block[], index: number, block: TextBlock, fr
   if (block.type === 'listItem' && markerLength(block.text) === 0 && !hasPicture) names.push('reflow-unmarked');
   if (startNotices.has(index)) names.push('reflow-noted');
   if (!fragment.isStart) names.push('reflow-continued');
+  if (!fragment.isEnd) names.push('reflow-cut');
   return names.join(' ');
 }
 

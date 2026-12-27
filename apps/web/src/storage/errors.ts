@@ -14,6 +14,7 @@ export type StorageErrorCode =
   | 'busy'
   | 'replaced'
   | 'deleted'
+  | 'note-gone'
   | 'blocked'
   | 'newer'
   | 'unavailable'
@@ -37,6 +38,7 @@ const explanations: Record<StorageErrorCode, Explanation> = {
   busy: (name) => `Another tab is already working on ${name}.`,
   replaced: (name) => `The stored copy of ${name} was repaired, so this step stopped. Open the book again.`,
   deleted: (name) => `${name} was deleted from this device, so nothing more can be saved for it.`,
+  'note-gone': 'It was deleted, perhaps in another tab.',
   blocked: 'Another tab still uses an older version of this app. Close that tab to go on here.',
   newer: 'The stored books were saved by a newer version of this app. Reload this page to get it. Nothing was changed.',
   unavailable: 'This browser does not let the app store files here. Private browsing can cause this.',

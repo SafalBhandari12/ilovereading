@@ -17,6 +17,23 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
+## M4 reading engine
+
+An open book has the whole window, its pages fold when they are turned, and the original pages can be read, zoomed and highlighted as well. See [Reader](agents/reflow.md), [Original pages](agents/original-view.md), [ADR 0011](adr/0011-reader-shell-and-settings.md) and [ADR 0012](adr/0012-original-view.md).
+
+| Requirement | State |
+| --- | --- |
+| P02 | Original pages and text can be switched at any time and keep the place. A highlight made in one is shown in the other |
+| P09 | One page, two pages or scrolling. The page follows the finger or the mouse. With reduced motion pages change at once |
+| P12 | Font, size, spacing, margins, width, paper, own colours, turn speed and sound, for all books or for one |
+| P18 | Bars that stay or hide, one panel beside the book or as a sheet, a menu on selected text. Notes are M5, the dictionary is M6 |
+| P21 | The original pages use at most two limited canvases each. The finished text of a book with 40 pages or more is kept, so it opens faster |
+| Data | Version 3 of the database prepares the stores of M5 to M8. Books, highlights and places of version 2 stay |
+
+Windows 10, Node 24.22.1, 2026-12-27: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 894 passed, `pnpm test:e2e` in Chromium 161 252 passed in one run. The specs `original`, `reader-turn`, `persistence` and `reading-parts` also ran in Firefox (78 passed, 3 skipped) and in Playwright's WebKit on Windows (73 passed, 8 skipped). Each skipped test names its reason.
+
+Not proven: Safari, real phones and tablets, screen readers. A page turn runs at 60 frames a second on an Intel UHD 620, and at 15 to 20 without a graphics card. In WebKit a page turned at the very moment of a reload can be forgotten.
+
 ## M3 reconstruction
 
 The text of a PDF is rebuilt more faithfully, and the reader shows it. See [Reconstruction](agents/reconstruction.md), [Reader](agents/reflow.md) and [ADR 0005](adr/0005-hybrid-reconstruction.md).
@@ -38,7 +55,7 @@ In round 7 one-column books had 23 of 24 pages right, two-column papers 14 of 23
 
 Windows 10, Node 24.22.1, Chromium 161, 2026-12-27: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 846 passed, `pnpm test:e2e` 185 passed in one run.
 
-Not proven: Firefox and WebKit with these changes, Safari, phones, screen readers. Not reliable yet: two-column papers with tables and formulas, and scans. On an overloaded computer a page turn can hang for some seconds. M4 fixes that.
+Not proven: Firefox and WebKit with these changes, Safari, phones, screen readers. Not reliable yet: two-column papers with tables and formulas, and scans.
 
 ## M2 persistence and import
 
@@ -90,10 +107,10 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 | PRD IDs | Acceptance scenarios | Milestones | Evidence so far |
 | --- | --- | --- | --- |
 | P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import, duplicates, cancel, recovery, 250 MB and 1,000 pages |
-| P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view, coverage ledger, verse, footnotes, chapters. Two blind reviews on new documents |
+| P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view with highlights, coverage ledger, verse, footnotes, chapters. Two blind reviews on new documents |
 | P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. No onboarding |
-| P08, P10 | T04, T06 | M1, M2, M5 | Stored highlights and position, anchored to the original page and the quoted words. No notes or correction |
-| P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, page turn, text settings |
+| P08, P10 | T04, T06 | M1, M2, M5 | Stored highlights in both views and position, anchored to the original page and the quoted words. No notes or correction |
+| P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, folding pages, settings for all books or one, bars and panels |
 | P13 | T09 | M6 | Pending |
 | P14 | T08 | M1, M6 | Offline English dictionary. No search |
 | P15 | T10 | M5 | Pending |
@@ -108,5 +125,5 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. Continue with M4, the reading modes.
+3. Continue with M5, the library and notes.
 4. Measure engine version 12 on new documents, above all two-column papers and scans.

@@ -1,4 +1,4 @@
-/* Paper tones. Text on paper is at least 7:1, secondary text at least 4.5:1. */
+/* Paper tones. Text on paper is at least 7:1, secondary text at least 4.5:1. A custom paper sets its own. */
 .reflow-reader {
   --paper: #fdfcf8;
   --ink: #26231e;
@@ -6,13 +6,18 @@
   --desk: #e7e3d9;
   --edge: #cfc8b8;
   --mark: #f8e08c;
+  --mark-green: #c4e5b0;
+  --mark-blue: #bcdcf7;
+  --mark-pink: #f9cbdc;
   --mark-ink: #26231e;
   /* At least 3:1 against paper and desk, whatever colour scheme the device uses. */
   --focus: #1d5f5a;
   --shadow: 60 50 30;
-  --leaf-shade: .18;
-  --cast: .28;
+  --shade: .2;
+  --cast: .3;
   --leaf-edge: #b9b09c;
+  /* Fibres of paper, drawn by the browser. Grey and nearly clear, so that no letter loses contrast. */
+  --fibres: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .7' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .36 .5 .5 0 0 -.38'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23a)' opacity='.5'/%3E%3C/svg%3E");
 }
 
 .reflow-reader[data-tone='sepia'] {
@@ -22,173 +27,33 @@
   --desk: #ddcba8;
   --edge: #c5ae84;
   --mark: #ecc55f;
+  --mark-green: #bfd48c;
+  --mark-blue: #b2cfdc;
+  --mark-pink: #efb7ad;
   --mark-ink: #2f2316;
   --leaf-edge: #a8905f;
 }
 
+/* The bars follow dark paper, because a bright frame around it would hurt at night. Light paper leaves them to the theme of the app. */
 .reflow-reader[data-tone='dark'] {
+  color-scheme: dark;
   --paper: #1e1f21;
   --ink: #d9d5cb;
   --ink-soft: #a29d92;
   --desk: #121314;
   --edge: #3a3b3f;
   --mark: #5f4c10;
+  --mark-green: #2c5225;
+  --mark-blue: #1f4767;
+  --mark-pink: #6b2c45;
   --mark-ink: #fbf3da;
   --focus: #7cc7bf;
   --shadow: 0 0 0;
-  --leaf-shade: .3;
-  --cast: .55;
+  --shade: .42;
+  --cast: .6;
   --leaf-edge: #75767c;
   --picture: #dcd8ce;
-}
-
-.reflow-container {
-  margin-block-start: 1.5rem;
-  scroll-margin-block-start: .5rem;
-}
-
-.reflow-reader,
-.reflow-original {
-  position: relative;
-  display: grid;
-  /* At high zoom the window has room for a line or two. Then the reader is higher than the window, and the page scrolls. */
-  grid-template: auto minmax(16rem, 1fr) auto auto / minmax(0, 1fr);
-  min-block-size: clamp(18rem, 100svh - 1rem, 62rem);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  overflow: clip;
-}
-
-.reflow-original {
-  display: flex;
-  flex-direction: column;
-  margin-block: 0;
-}
-
-.reflow-original > .reflow-strip {
-  margin: 0;
-  padding: .5rem .75rem;
-  border-block-end: 1px solid var(--line);
-}
-
-/* What is going on with the open book, above its pages. */
-.reflow-strip {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: .5rem 1rem;
-  margin-block: 0 .75rem;
-}
-
-.reflow-strip p {
-  margin: 0;
-}
-
-.reflow-strip progress {
-  flex: 1 1 10rem;
-  min-inline-size: 0;
-  max-inline-size: 24rem;
-}
-
-.reflow-password {
-  display: grid;
-  justify-items: start;
-  gap: .5rem;
-  max-inline-size: 34rem;
-  margin-block-start: 1.5rem;
-}
-
-/* These name files, and a file name can be one long word. The book itself must not inherit this. */
-.reflow-view > p,
-.reflow-strip,
-.reflow-password {
-  overflow-wrap: anywhere;
-}
-
-.reflow-password > :is(h3, p) {
-  margin: 0;
-}
-
-.reflow-password input {
-  box-sizing: border-box;
-  inline-size: min(20rem, 100%);
-  min-block-size: 2.75rem;
-  padding-inline: .75rem;
-  border: 1px solid var(--text-muted);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-/* The lab's own page padding would cost a phone a fifth of its width. */
-@media (max-width: 40rem) {
-  .reflow-container {
-    margin-inline: calc(-1 * clamp(1rem, 5vw, 3rem));
-  }
-
-  .reflow-container {
-    scroll-margin-block-start: 0;
-  }
-
-  .reflow-pdf-page {
-    display: block;
-  }
-
-  /* Both lines are reserved. A footer that grows later would lay the book out again mid-swipe. */
-  .reflow-progress p {
-    min-block-size: 2lh;
-  }
-
-  .reflow-pdf-page > span {
-    display: none;
-  }
-
-  .reflow-strip {
-    padding-inline: clamp(1rem, 5vw, 3rem);
-  }
-
-  .reflow-reader,
-  .reflow-original {
-    min-block-size: 100svh;
-    border-inline: 0;
-    border-radius: 0;
-  }
-
-  .reflow-original .reflow-footer {
-    grid-template-columns: 1fr 1fr;
-  }
-
-  .reflow-original-place {
-    grid-area: 1 / 1 / auto / -1;
-  }
-}
-
-.reflow-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .4rem;
-}
-
-.reflow-bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: .4rem 1rem;
-  padding: .5rem .75rem;
-  border-block-end: 1px solid var(--line);
-}
-
-.reflow-bar h3 {
-  flex: 1 1 8rem;
-  min-inline-size: 0;
-  margin: 0;
-  overflow: hidden;
-  font-size: 1rem;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  --fibres: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .7' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .36 .5 .5 0 0 -.38'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23a)' opacity='.28'/%3E%3C/svg%3E");
 }
 
 /* Stage and book */
@@ -214,13 +79,14 @@
 .reflow-stage:focus-visible::after {
   content: '';
   position: absolute;
-  z-index: 3;
+  z-index: 5;
   inset: 0;
   border: 3px solid var(--focus);
   pointer-events: none;
 }
 
 .reflow-desk {
+  position: relative;
   display: grid;
   place-content: center;
   inline-size: 100%;
@@ -232,10 +98,7 @@
 .reflow-book {
   position: relative;
   background: var(--paper);
-  box-shadow:
-    calc(-1 * var(--edges-left)) 0 0 var(--edge),
-    var(--edges-right) 0 0 var(--edge),
-    0 0 1.5rem rgb(var(--shadow) / .22);
+  box-shadow: 0 .1rem .3rem rgb(var(--shadow) / .18), 0 .4rem 1.75rem rgb(var(--shadow) / .24);
 }
 
 /* The page facing the last one is blank and has no element of its own. */
@@ -245,39 +108,83 @@
     var(--paper);
 }
 
-.reflow-book[data-spread='1'] {
+/* The pages below the open ones. How many lie on each side shows how far the book is read. */
+.reflow-edges {
+  position: absolute;
+  inset-block: 1px;
+  inset-inline-end: 100%;
+  inline-size: var(--edges-left);
+  background: repeating-linear-gradient(to right, var(--leaf-edge) 0 1px, var(--paper) 1px 2.5px);
+  box-shadow: inset 1px 0 var(--leaf-edge);
+}
+
+.reflow-edges[data-side='right'] {
+  inset-inline: 100% auto;
+  inline-size: var(--edges-right);
+  box-shadow: inset -1px 0 var(--leaf-edge);
+}
+
+/* One page fills a phone, so nothing of the pages beside it may be seen. */
+.reflow-book[data-spread='1'][data-turning='slide'] {
   overflow: clip;
-  perspective-origin: 0 50%;
+}
+
+/*
+ * A page and the two boxes that cut it while it turns. Without a turn the boxes do nothing. During one
+ * the outer box ends at the fold and turns with it, and the inner one turns its page back.
+ */
+.reflow-clip,
+.reflow-unclip {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+}
+
+.reflow-clip[data-leaf] {
+  z-index: 2;
+  overflow: clip;
+  pointer-events: none;
+  will-change: transform;
+}
+
+.reflow-clip[data-leaf='back'] {
+  z-index: 3;
+}
+
+.reflow-clip[data-leaf] > .reflow-unclip {
+  transform-origin: 0 0;
+  will-change: transform;
 }
 
 .reflow-page {
   position: absolute;
-  inset-block: 0;
-  inset-inline-start: 0;
+  inset-block-start: 0;
   box-sizing: border-box;
   background: var(--paper);
   color: var(--ink);
-  backface-visibility: hidden;
-  transform-origin: 0 50%;
 }
 
-.reflow-page[data-side='right'] {
-  inset-inline-start: 50%;
+.reflow-stage[data-texture] :is(.reflow-page, .reflow-sheet) {
+  background-image: var(--fibres);
+  background-size: 260px;
 }
 
-.reflow-book[data-spread='2'] .reflow-page[data-side='left'] {
-  transform-origin: 100% 50%;
+.reflow-book[data-turning='curl'] .reflow-page[data-role='back'],
+.reflow-book[data-turning='slide'] .reflow-page[data-role] {
+  will-change: transform, opacity;
 }
 
-.reflow-page[data-leaf] {
+.reflow-book[data-turning='slide'] .reflow-page[data-role='upper'] {
   z-index: 2;
-  will-change: transform;
+  box-shadow: 0 0 1.5rem rgb(var(--shadow) / var(--cast));
 }
 
-/* Gutter, free edge and shadows. None of them may catch the pointer. */
-.reflow-page::before,
-.reflow-page::after,
-.reflow-shade {
+.reflow-book[data-turning='slide'] .reflow-clip:has(> .reflow-unclip > [data-role='upper']) {
+  z-index: 2;
+}
+
+/* The gutter and the free edge. None of them may catch the pointer. */
+.reflow-page::before {
   content: '';
   position: absolute;
   inset: 0;
@@ -288,74 +195,82 @@
   background: linear-gradient(to left, rgb(var(--shadow) / .16), rgb(var(--shadow) / .05) .75rem, transparent 2.75rem);
 }
 
+.reflow-page[data-side='right']::before {
+  background: linear-gradient(to right, rgb(var(--shadow) / .16), rgb(var(--shadow) / .05) .75rem, transparent 2.75rem);
+}
+
 /* One page fills a phone, so its spine and the pages below it are drawn in the margins. */
-.reflow-book[data-spread='1'] .reflow-page::before {
+.reflow-book[data-spread='1'] .reflow-page:not(.reflow-blank)::before {
   background:
     linear-gradient(to right, rgb(var(--shadow) / .16), rgb(var(--shadow) / .05) .4rem, transparent 1.1rem),
     linear-gradient(to left, var(--edge) 1px, transparent 1px 3px, var(--edge) 3px 4px, transparent 4px);
 }
 
-.reflow-page[data-side='right']::before {
-  background: linear-gradient(to right, rgb(var(--shadow) / .16), rgb(var(--shadow) / .05) .75rem, transparent 2.75rem);
+.reflow-book[data-turning] .reflow-page {
+  overflow: clip;
 }
 
-.reflow-page::after {
-  display: none;
-}
-
-/* The edge of a turning leaf catches the light, so the leaf stays visible on dark paper. */
-.reflow-page[data-leaf]::after {
-  display: block;
-  inset-inline: auto 0;
-  inline-size: 1px;
-  background: var(--leaf-edge);
-}
-
-.reflow-book[data-spread='2'] .reflow-page[data-leaf][data-side='left']::after {
-  inset-inline: 0 auto;
-}
-
+/* The bend of the paper. It begins at the fold: before it on the page that is lifted, and after it on the others. */
 .reflow-shade {
-  background: rgb(var(--shadow) / .12);
+  position: absolute;
+  inset-inline-start: 0;
   opacity: 0;
+  pointer-events: none;
+  transform-origin: 0 50%;
 }
 
-.reflow-book[data-turning] .reflow-shade {
-  will-change: opacity;
+.reflow-book[data-turning='curl'] .reflow-shade {
+  will-change: transform, opacity;
 }
 
-.reflow-page[data-leaf] .reflow-shade {
-  background: linear-gradient(to right, transparent, rgb(var(--shadow) / var(--leaf-shade)));
+.reflow-page[data-role='front'] .reflow-shade {
+  margin-inline-start: -50%;
+  background: linear-gradient(to left, rgb(var(--shadow) / calc(var(--shade) * .9)), rgb(var(--shadow) / calc(var(--shade) * .25)) 14%, transparent 45%);
+  transform-origin: 100% 50%;
 }
 
-.reflow-book[data-spread='2'] .reflow-page[data-leaf][data-side='left'] .reflow-shade {
-  background: linear-gradient(to left, transparent, rgb(var(--shadow) / var(--leaf-shade)));
+.reflow-page[data-role='under'] .reflow-shade {
+  background: linear-gradient(to right, rgb(var(--shadow) / var(--cast)), rgb(var(--shadow) / calc(var(--cast) * .35)) 30%, transparent);
 }
 
-/* Follows the free edge of the leaf. The half under the leaf is hidden by it. */
+/* Dark in the fold, bright where the paper is highest, and a soft shade towards the free edge. */
+.reflow-page[data-role='back'] .reflow-shade {
+  background: linear-gradient(
+    to right,
+    rgb(var(--shadow) / var(--shade)), rgb(255 255 255 / .1) 16%, rgb(255 255 255 / .22) 26%,
+    rgb(var(--shadow) / calc(var(--shade) * .25)) 58%, transparent
+  );
+}
+
+.reflow-reader[data-tone='dark'] .reflow-page[data-role='back'] .reflow-shade {
+  background: linear-gradient(
+    to right,
+    rgb(0 0 0 / .4), rgb(255 255 255 / .03) 16%, rgb(255 255 255 / .09) 26%, rgb(0 0 0 / .1) 58%, transparent
+  );
+}
+
+/* The other side of a single page. Its print shines through a little on real paper, which would only disturb here. */
+.reflow-blank {
+  background: color-mix(in srgb, var(--paper) 94%, var(--ink));
+}
+
+/* Lies below the raised leaf and is as large as it. */
 .reflow-cast {
   position: absolute;
-  z-index: 1;
-  inset-block: 0;
-  inset-inline-start: 0;
-  inline-size: 5rem;
-  margin-inline-start: -2.5rem;
-  background: linear-gradient(to right, transparent, rgb(var(--shadow) / var(--cast)), transparent);
+  inset-block-start: 0;
+  box-shadow: 0 0 1px 1px var(--leaf-edge), 0 .3rem 1.4rem rgb(var(--shadow) / var(--cast)), 0 0 3.5rem rgb(var(--shadow) / calc(var(--cast) * .6));
   opacity: 0;
   pointer-events: none;
   will-change: transform, opacity;
 }
 
-.reflow-book[data-spread='2'] .reflow-cast {
-  inset-inline-start: 50%;
-}
-
 .reflow-folio {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: .75rem;
+  inset-block-end: .85rem;
   color: var(--ink-soft);
   font: .8rem/1 var(--reflow-family);
+  font-variant-numeric: tabular-nums;
   text-align: center;
   user-select: none;
 }
@@ -381,8 +296,9 @@
   font-family: var(--reflow-family);
   font-size: var(--reflow-size);
   line-height: var(--reflow-line);
+  letter-spacing: var(--reflow-tracking);
   overflow-wrap: break-word;
-  text-align: start;
+  text-align: var(--reflow-align);
   text-size-adjust: none;
   /* Balanced or pretty wrapping would break a paragraph differently once it is cut in two. */
   text-wrap: wrap;
@@ -407,8 +323,13 @@
 }
 
 .reflow-text .reflow-indented {
-  margin-block-start: 0;
-  text-indent: 1.5em;
+  margin-block-start: var(--reflow-paragraph);
+  text-indent: var(--reflow-indent);
+}
+
+/* The page cuts this line, not the author, so it is as wide as the others. */
+.reflow-text .reflow-cut {
+  text-align-last: var(--reflow-align);
 }
 
 /* Long words in large type have to fit a narrow page, because nothing marks a word split in two. */
@@ -417,7 +338,9 @@
   margin-block-start: var(--reflow-line);
   padding-block-end: calc(var(--after, 0em) + var(--below, 0px));
   font-weight: 600;
+  letter-spacing: normal;
   line-height: 1.25;
+  text-align: start;
 }
 
 .reflow-text .reflow-level-1 {
@@ -645,6 +568,22 @@
   cursor: pointer;
 }
 
+.reflow-text mark[data-color='green'] {
+  background: var(--mark-green);
+}
+
+.reflow-text mark[data-color='blue'] {
+  background: var(--mark-blue);
+}
+
+.reflow-text mark[data-color='pink'] {
+  background: var(--mark-pink);
+}
+
+::highlight(reader-found) {
+  background-color: rgb(from var(--focus) r g b / .32);
+}
+
 /* Source pictures */
 
 .reflow-text .reflow-region {
@@ -749,11 +688,13 @@
   block-size: 100%;
   overflow: hidden auto;
   overscroll-behavior: contain;
+  /* The view knows its place itself, and a second opinion would move it. */
+  overflow-anchor: none;
 }
 
+/* As wide as it was measured, also for the moment in which the room around it has changed already. */
 .reflow-sheet {
   position: relative;
-  max-inline-size: 100%;
   margin-inline: auto;
   background: var(--paper);
   color: var(--ink);
@@ -779,491 +720,7 @@
   visibility: hidden;
 }
 
-/* Footer */
-
-.reflow-footer {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 1rem;
-  padding: .5rem .75rem 0;
-  border-block-start: 1px solid var(--line);
-}
-
-.reflow-progress {
-  display: grid;
-  gap: .35rem;
-  justify-items: center;
-}
-
-.reflow-progress p {
-  margin: 0;
-  font-size: .875rem;
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.reflow-pdf-page {
-  color: var(--text-muted);
-}
-
-.reflow-track {
-  inline-size: min(100%, 16rem);
-  block-size: 3px;
-  border-radius: 2px;
-  background: var(--line);
-  overflow: hidden;
-}
-
-.reflow-track > span {
-  display: block;
-  block-size: 100%;
-  background: var(--accent);
-}
-
-.reflow-keys {
-  margin: 0;
-  padding: .35rem .75rem .5rem;
-  color: var(--text-muted);
-  font-size: .8125rem;
-  text-align: center;
-}
-
-.reflow-keys[data-active] {
-  color: var(--text);
-}
-
-/* Panels and menu */
-
-.reflow-panel {
-  position: absolute;
-  z-index: 3;
-  inset-block-start: 3.75rem;
-  inset-inline-end: .75rem;
-  box-sizing: border-box;
-  inline-size: min(22rem, 100% - 1.5rem);
-  max-block-size: calc(100% - 9rem);
-  margin: 0;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  box-shadow: 0 .75rem 2rem rgb(0 0 0 / .18);
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-
-.reflow-panel > header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-block-end: .5rem;
-}
-
-.reflow-panel h4 {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.reflow-panel p {
-  margin-block: .5rem;
-}
-
-/* Stays at the lower edge of the panel until its end is in view. */
-.reflow-panel-more {
-  position: sticky;
-  z-index: 1;
-  inset-block-end: -1rem;
-  display: block;
-  margin: -2.75rem -1rem -1rem;
-  padding: 1.5rem 1rem .5rem;
-  background: linear-gradient(to top, var(--surface-raised) 55%, transparent);
-  color: var(--text-muted);
-  font-size: .875rem;
-  text-align: center;
-  pointer-events: none;
-}
-
-.reflow-panel-end {
-  display: block;
-  block-size: 1px;
-}
-
-.reflow-size {
-  display: grid;
-  grid-template-columns: 1fr auto 2.5rem auto;
-  align-items: center;
-  gap: .4rem;
-}
-
-.reflow-size output {
-  font-variant-numeric: tabular-nums;
-  text-align: center;
-}
-
-.reflow-choice {
-  min-inline-size: 0;
-  margin: .9rem 0 0;
-  padding: 0;
-  border: 0;
-}
-
-.reflow-choice legend {
-  padding: 0 0 .3rem;
-}
-
-.reflow-choice > div {
-  display: flex;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-
-.reflow-choice label {
-  position: relative;
-  flex: 1 1 auto;
-}
-
-.reflow-choice label + label {
-  border-inline-start: 1px solid var(--line);
-}
-
-.reflow-choice input {
-  position: absolute;
-  inset: 0;
-  inline-size: 100%;
-  block-size: 100%;
-  margin: 0;
-  opacity: 0;
-  cursor: pointer;
-}
-
-.reflow-choice label > span {
-  display: block;
-  padding: .55rem .35rem;
-  font-size: .875rem;
-  text-align: center;
-}
-
-.reflow-choice input:checked + span {
-  background: var(--accent);
-  color: var(--accent-text);
-}
-
-.reflow-choice input:focus-visible + span {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.reflow-choice label[data-disabled] {
-  color: var(--text-muted);
-}
-
-.reflow-choice label[data-disabled] > span {
-  opacity: .55;
-}
-
-.reflow-choice input:disabled {
-  cursor: default;
-}
-
-.reflow-hint {
-  color: var(--text-muted);
-  font-size: .875rem;
-}
-
-.reflow-highlights,
-.reflow-notes ul {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.reflow-highlights li,
-.reflow-notes > ul > li {
-  padding-block: .75rem;
-  border-block-start: 1px solid var(--line);
-  overflow-wrap: anywhere;
-}
-
-.reflow-notes {
-  margin-block: 1.25rem 0;
-}
-
-.reflow-notes h5 {
-  margin: 0 0 .5rem;
-  font-size: .9375rem;
-}
-
-.reflow-notes[data-kind='warning'] h5 {
-  color: var(--danger);
-}
-
-.reflow-notes li ul {
-  margin-block-start: .4rem;
-  padding-inline-start: .75rem;
-  border-inline-start: 2px solid var(--line);
-}
-
-.reflow-highlights blockquote {
-  display: -webkit-box;
-  margin: 0 0 .5rem;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  font-family: Georgia, serif;
-}
-
-.reflow-chapters {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.reflow-reader .reflow-chapters button {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 1rem;
-  inline-size: 100%;
-  min-block-size: 2.75rem;
-  padding-inline: .5rem;
-  border-color: transparent;
-  background: none;
-  overflow-wrap: anywhere;
-  text-align: start;
-}
-
-.reflow-reader .reflow-chapters button:hover {
-  border-color: var(--line);
-}
-
-.reflow-chapters .reflow-pdf-page {
-  flex: none;
-  font-size: .875rem;
-}
-
-/* Out of the way of the text, and above an open panel. */
-.reflow-toast {
-  position: absolute;
-  z-index: 4;
-  inset-block-end: 6.5rem;
-  inset-inline: .75rem;
-  display: flex;
-  align-items: center;
-  gap: .5rem;
-  inline-size: fit-content;
-  max-inline-size: 30rem;
-  margin-inline: auto;
-  padding: .5rem 1rem;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  box-shadow: 0 .25rem 1rem rgb(0 0 0 / .25);
-}
-
-.reflow-toast p {
-  margin: 0;
-}
-
-.reflow-toast[data-kind='problem'] {
-  border-color: var(--danger);
-}
-
-.reflow-toast[data-kind='quiet'] {
-  clip-path: inset(50%);
-  pointer-events: none;
-}
-
-.reflow-menu {
-  position: absolute;
-  z-index: 2;
-  display: flex;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface-raised);
-  box-shadow: 0 .25rem 1rem rgb(0 0 0 / .25);
-}
-
-.reflow-reader .reflow-menu button {
-  min-block-size: 2.75rem;
-  border: 0;
-  background: none;
-  white-space: nowrap;
-}
-
-.reflow-reader .reflow-menu button + button {
-  border-inline-start: 1px solid var(--line);
-  border-radius: 0;
-}
-
-/* Original pages */
-
-.reflow-original .reflow-footer {
-  padding-block-end: .5rem;
-}
-
-.reflow-original-place,
-.reflow-original-place form,
-.reflow-original-place label {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: .25rem .5rem;
-}
-
-.reflow-original-place {
-  column-gap: 1.5rem;
-}
-
-.reflow-original-place p {
-  margin: 0;
-}
-
-.reflow-original-place input {
-  inline-size: 5rem;
-}
-
-.reflow-source-scroll {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  min-block-size: 16rem;
-  padding: 1rem;
-  /* The page scrolls inside this area and must not decide how high it is. */
-  contain: size;
-  background: var(--surface);
-  overflow: auto;
-}
-
-.reflow-source-scroll:focus-visible {
-  outline-offset: -3px;
-}
-
-.reflow-source-page {
-  position: relative;
-  margin-inline: auto;
-  background: #fff;
-  box-shadow: 0 0 1rem rgb(0 0 0 / .2);
-}
-
-.reflow-source-page[hidden] {
-  display: none;
-}
-
-.reflow-source-page canvas {
-  display: block;
-  inline-size: 100%;
-}
-
-.reflow-source-highlight {
-  position: absolute;
-  background: #ffe27a;
-  mix-blend-mode: multiply;
-}
-
-.reflow-hidden {
-  position: absolute;
-  inline-size: 1px;
-  block-size: 1px;
-  margin: -1px !important;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-@media (max-width: 40rem) {
-  .reflow-bar h3 {
-    flex-basis: 100%;
-  }
-
-  .reflow-bar .reflow-buttons {
-    inline-size: 100%;
-    flex-wrap: nowrap;
-  }
-
-  .reflow-bar button {
-    flex: 1 1 auto;
-    padding-inline: .25rem;
-    font-size: .875rem;
-  }
-
-  .reflow-panel {
-    inset-block: auto 0;
-    inset-inline: 0;
-    inline-size: 100%;
-    max-block-size: 80%;
-    border-inline: 0;
-    border-block-end: 0;
-    border-end-start-radius: 0;
-    border-end-end-radius: 0;
-  }
-
-  .reflow-footer {
-    gap: .5rem;
-  }
-}
-
-/* A phone on its side. */
-@media (max-height: 30rem) {
-  .reflow-reader,
-  .reflow-original {
-    min-block-size: 100svh;
-  }
-
-  .reflow-container {
-    scroll-margin-block-start: 0;
-  }
-
-  .reflow-bar {
-    padding-block: .25rem;
-  }
-
-  .reflow-reader .reflow-footer {
-    padding-block: .25rem;
-  }
-
-  .reflow-keys:not([data-active]) {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-
-  /* The lower edge of the reader may be out of sight. */
-  .reflow-toast {
-    position: fixed;
-    inset-block-end: .75rem;
-  }
-}
-
-@media (pointer: coarse), (max-width: 40rem) {
-  .reflow-choice label > span {
-    padding-block: .75rem;
-  }
-}
-
-/* A touch reader has no arrow keys to be told about. */
-@media (hover: none) and (pointer: coarse) {
-  .reflow-keys:not([data-active]) {
-    position: absolute;
-    clip-path: inset(50%);
-  }
-
-  .reflow-footer {
-    padding-block-end: max(.5rem, env(safe-area-inset-bottom));
-  }
-}
-
 @media (forced-colors: active) {
-  .reflow-choice input:checked + span,
-  .reflow-track > span {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-  }
-
-  .reflow-track {
-    border: 1px solid CanvasText;
-  }
-
   .reflow-book {
     outline: 1px solid CanvasText;
   }
@@ -1272,15 +729,22 @@
   .reflow-book[data-spread='2']::before {
     content: '';
     position: absolute;
-    z-index: 3;
+    z-index: 4;
     inset-block: 0;
     inset-inline-start: 50%;
     border-inline-start: 1px solid CanvasText;
     pointer-events: none;
   }
 
-  .reflow-page[data-leaf] {
+  .reflow-page[data-role='back'],
+  .reflow-page[data-role='upper'] {
     outline: 1px solid CanvasText;
+  }
+
+  .reflow-edges {
+    forced-color-adjust: none;
+    border-block: 1px solid CanvasText;
+    background: repeating-linear-gradient(to right, CanvasText 0 1px, Canvas 1px 3px);
   }
 
   .reflow-page::before,
@@ -1289,14 +753,17 @@
     display: none;
   }
 
+  .reflow-stage[data-texture] :is(.reflow-page, .reflow-sheet) {
+    background-image: none;
+  }
+
+  .reflow-text mark {
+    background: Mark;
+    color: MarkText;
+  }
+
   .reflow-crop {
     forced-color-adjust: none;
     background: #fff;
-  }
-
-  .reflow-reader button[aria-disabled='true'] {
-    border-color: GrayText;
-    color: GrayText;
-    opacity: 1;
   }
 }

@@ -1,0 +1,1289 @@
+/*
+ * The reader in the whole window. What lies behind it stays laid out, so that coming back finds everything
+ * as it was, but it can neither be seen nor reached.
+ */
+html[data-reading] {
+  overflow: hidden;
+}
+
+html[data-reading] body {
+  visibility: hidden;
+}
+
+.reflow-reader {
+  --bar: 3.25rem;
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
+  position: fixed;
+  z-index: 30;
+  inset: 0;
+  display: grid;
+  grid-template: auto auto auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  background: var(--surface-raised);
+  color: var(--text);
+  visibility: visible;
+}
+
+/* The app gives every section room around it. */
+.reflow-reader section {
+  margin-block: 0;
+}
+
+.reader-surface {
+  display: contents;
+}
+
+.reader-surface[hidden] {
+  display: none;
+}
+
+.reflow-stage,
+.reader-original {
+  grid-area: 4 / 1;
+}
+
+.reader-original {
+  min-inline-size: 0;
+  min-block-size: 0;
+}
+
+.reflow-hidden,
+.reflow-keys:not([data-active]) {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: -1px !important;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* Bars */
+
+/* Two quick taps on “Next” are two pages, not a zoom. */
+.reflow-reader :is(button, a, label, summary) {
+  touch-action: manipulation;
+}
+
+.reader-bar {
+  grid-area: 1 / 1 / auto / -1;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  box-sizing: border-box;
+  min-block-size: var(--bar);
+  padding: env(safe-area-inset-top) calc(.5rem + var(--safe-right)) 0 calc(.5rem + var(--safe-left));
+  border-block-end: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.reader-top {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: .25rem;
+  min-inline-size: 0;
+}
+
+.reader-title {
+  flex: 1 1 0;
+  min-inline-size: 0;
+  margin: 0;
+  padding-inline: .35rem;
+  overflow: hidden;
+  font: 600 1rem/1.3 var(--font-book);
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-icon {
+  flex: none;
+  inline-size: 1.375rem;
+  block-size: 1.375rem;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.reflow-reader :is(.reader-button, .reader-tool) {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  min-inline-size: 2.5rem;
+  min-block-size: 2.5rem;
+  padding: 0 .5rem;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.reflow-reader :is(.reader-button, .reader-tool):hover:not([aria-disabled='true'], [aria-expanded='true']) {
+  border-color: transparent;
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.reflow-reader .reader-tool[aria-expanded='true']:not([aria-disabled='true']) {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.reflow-reader .reader-button[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.reader-tools {
+  display: flex;
+  gap: .125rem;
+  padding-inline-start: .375rem;
+  border-inline-start: 1px solid var(--line);
+}
+
+.reader-tool {
+  position: relative;
+}
+
+/* Something in this panel is worth a look. */
+.reader-tool[data-news]::after {
+  content: '';
+  position: absolute;
+  inset-block-start: .4rem;
+  inset-inline-start: 1.5rem;
+  inline-size: .5rem;
+  block-size: .5rem;
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--warning);
+}
+
+@media (max-width: 75rem) {
+  .reader-tool > span {
+    display: none;
+  }
+}
+
+.reader-switch {
+  flex: none;
+  display: flex;
+  padding: 2px;
+  margin-inline-end: .375rem;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.reflow-reader .reader-switch button {
+  min-block-size: 2rem;
+  padding-block: 0;
+  border-color: transparent;
+  border-radius: calc(var(--radius) - 2px);
+  background: none;
+  box-shadow: none;
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.reflow-reader .reader-switch button:hover:not([aria-disabled='true']) {
+  border-color: transparent;
+  color: var(--text);
+}
+
+.reflow-reader .reader-switch button[aria-pressed='true'] {
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-1);
+  color: var(--text);
+  font-weight: 600;
+}
+
+/* Progress */
+
+.reflow-footer {
+  grid-area: 5 / 1;
+  z-index: 6;
+  display: grid;
+  grid-template: 'back place next' auto 'back slider next' auto / auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 1rem;
+  box-sizing: border-box;
+  padding: .3rem calc(.5rem + var(--safe-right)) calc(.3rem + env(safe-area-inset-bottom)) calc(.5rem + var(--safe-left));
+  border-block-start: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.reflow-reader .reader-turn {
+  grid-area: back;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  border-color: transparent;
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.reflow-reader .reader-turn:hover:not([aria-disabled='true']) {
+  border-color: transparent;
+  background: var(--surface-hover);
+  color: var(--text);
+}
+
+.reflow-reader .reader-turn:last-child {
+  grid-area: next;
+}
+
+.reflow-progress {
+  grid-area: place;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0 .75rem;
+  min-block-size: 1.375rem;
+}
+
+.reflow-progress p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.reflow-reader .reader-go-back {
+  min-block-size: 0;
+  padding: 0 .25rem;
+  color: var(--accent);
+  font-size: var(--text-small);
+  white-space: nowrap;
+}
+
+.reader-slider {
+  grid-area: slider;
+  position: relative;
+  display: grid;
+  align-items: center;
+  inline-size: min(100%, 52rem);
+  margin-inline: auto;
+  block-size: 1.5rem;
+  --thumb: 1rem;
+}
+
+.reflow-track {
+  position: absolute;
+  inset-inline: calc(var(--thumb) / 2);
+  block-size: 4px;
+  border-radius: 2px;
+  background: var(--line);
+  pointer-events: none;
+}
+
+.reflow-track > span {
+  display: block;
+  inline-size: calc(var(--at) * 100%);
+  block-size: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+/* Where chapters begin. */
+.reflow-track > i {
+  position: absolute;
+  inset-block: -1px;
+  inline-size: 2px;
+  margin-inline-start: -1px;
+  background: var(--surface-raised);
+}
+
+.reader-slider input {
+  appearance: none;
+  position: relative;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.reader-slider input::-webkit-slider-thumb {
+  appearance: none;
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.reader-slider input::-moz-range-thumb {
+  box-sizing: border-box;
+  inline-size: var(--thumb);
+  block-size: var(--thumb);
+  border: 2px solid var(--surface-raised);
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.reader-bubble {
+  position: absolute;
+  z-index: 1;
+  inset-block-end: calc(100% + .35rem);
+  inset-inline-start: calc(var(--at) * 100%);
+  display: grid;
+  inline-size: max-content;
+  max-inline-size: min(18rem, 70vw);
+  padding: .5rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  font-size: var(--text-label);
+  /* Moves from its left edge to its right one, so it never leaves the bar. */
+  translate: calc(var(--at) * -100%) 0;
+  pointer-events: none;
+}
+
+.reader-bubble strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reflow-keys[data-active] {
+  grid-area: 4 / 1;
+  z-index: 4;
+  align-self: end;
+  justify-self: center;
+  margin: 0 1rem 1rem;
+  padding: .5rem 1rem;
+  border-radius: var(--radius);
+  background: var(--text);
+  color: var(--surface-raised);
+  font-size: var(--text-label);
+  text-align: center;
+}
+
+/* Bars that hide lie over the book, so that the pages keep their size when they come and go. */
+
+.reflow-reader[data-controls='auto'] .reflow-stage {
+  grid-row: 1 / -1;
+}
+
+.reflow-reader[data-controls='auto'] .reader-surface > .reflow-keys[data-active] {
+  margin-block-end: 1rem;
+}
+
+.reflow-reader[data-controls='auto'] :is(.reader-bar, .reader-top, .reflow-footer, .reader-tools) {
+  transition: opacity .2s, translate .2s, visibility .2s;
+}
+
+.reflow-reader[data-bare] :is(.reader-bar, .reader-top, .reflow-footer, .reader-tools) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.reflow-reader[data-bare] :is(.reader-bar, .reader-top) {
+  translate: 0 -40%;
+}
+
+.reflow-reader[data-bare] :is(.reflow-footer, .reader-tools) {
+  translate: 0 40%;
+}
+
+/* Side panel */
+
+.reader-panel {
+  grid-area: 2 / 2 / -1 / auto;
+  z-index: 5;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  inline-size: 22rem;
+  min-block-size: 0;
+  padding-inline-end: var(--safe-right);
+  border-inline-start: 1px solid var(--line);
+  background: var(--surface-raised);
+}
+
+.reader-panel > header {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .5rem .5rem .25rem 1rem;
+}
+
+.reader-panel h3 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.reader-panel-body {
+  flex: 1 1 auto;
+  min-block-size: 0;
+  padding: .25rem 1rem calc(1.25rem + env(safe-area-inset-bottom));
+  overflow: hidden auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+
+.reader-panel-body > :first-child {
+  margin-block-start: 0;
+}
+
+.reader-panel-end {
+  display: block;
+  block-size: 1px;
+}
+
+/* Says that the panel goes on below, where a touch screen shows no scroll bar. */
+.reader-panel-more {
+  position: absolute;
+  inset-block-end: 0;
+  inset-inline: 0;
+  block-size: 2.5rem;
+  background: linear-gradient(to top, var(--surface-raised), transparent);
+  pointer-events: none;
+}
+
+.reader-contents {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reflow-reader .reader-contents button {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  inline-size: 100%;
+  padding: .5rem .6rem;
+  border-color: transparent;
+  background: none;
+  line-height: 1.35;
+  text-align: start;
+}
+
+.reflow-reader .reader-contents button:hover:not([aria-current]) {
+  border-color: transparent;
+  background: var(--surface-hover);
+}
+
+.reflow-reader .reader-contents button[aria-current] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.reader-contents-page {
+  flex: none;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  font-variant-numeric: tabular-nums;
+  font-weight: 400;
+}
+
+/* Appearance */
+
+.reader-group {
+  padding-block: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.reader-appearance > .reader-group:first-child {
+  padding-block-start: 0;
+  border-block-start: 0;
+}
+
+.reader-group > h4 {
+  margin: 0 0 .5rem;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+}
+
+.reflow-size {
+  display: grid;
+  grid-template-columns: 1fr auto 2.5rem auto;
+  align-items: center;
+  gap: .4rem;
+  font-size: var(--text-label);
+}
+
+.reflow-size button {
+  min-inline-size: 3rem;
+  font: 1.25rem/1 var(--font-book);
+}
+
+.reflow-size button [data-small] {
+  font-size: .9375rem;
+}
+
+.reflow-size output {
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.reflow-choice {
+  min-inline-size: 0;
+  margin: .9rem 0 0;
+  padding: 0;
+  border: 0;
+}
+
+.reflow-choice legend {
+  padding: 0 0 .3rem;
+  font-size: var(--text-label);
+}
+
+.reflow-choice > div {
+  display: flex;
+  padding: 2px;
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+}
+
+.reflow-choice label {
+  position: relative;
+  flex: 1 1 auto;
+  min-inline-size: 0;
+}
+
+.reflow-choice input {
+  position: absolute;
+  inset: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.reflow-choice label > span {
+  display: block;
+  padding: .45rem .3rem;
+  border-radius: calc(var(--radius) - 2px);
+  color: var(--text-muted);
+  font-size: var(--text-label);
+  text-align: center;
+}
+
+.reflow-choice input:checked + span {
+  background: var(--surface-raised);
+  box-shadow: 0 0 0 1px var(--accent), var(--shadow-1);
+  color: var(--text);
+  font-weight: 600;
+}
+
+.reflow-choice input:focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.reflow-choice label[data-disabled] > span {
+  opacity: .5;
+}
+
+.reflow-choice input:disabled {
+  cursor: default;
+}
+
+.reflow-choice:is([data-look='fonts'], [data-look='swatches']) > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(4.5rem, 1fr));
+  gap: .4rem;
+  padding: 0;
+  background: none;
+}
+
+.reflow-choice:is([data-look='fonts'], [data-look='swatches']) label > span {
+  display: grid;
+  align-content: center;
+  gap: .1rem;
+  box-sizing: border-box;
+  block-size: 100%;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: var(--text-small);
+  line-height: 1.25;
+}
+
+.reader-sample {
+  font-size: 1.375rem;
+  line-height: 1.3;
+}
+
+.reflow-choice[data-look='fonts'] input:checked + span,
+.reflow-choice[data-look='swatches'] input:checked + span {
+  border-color: var(--accent);
+}
+
+.reflow-choice[data-look='swatches'] label > span {
+  font-family: var(--font-book);
+}
+
+.reflow-choice[data-look='swatches'] [data-value='light'] {
+  background: #fdfcf8;
+  color: #26231e;
+}
+
+.reflow-choice[data-look='swatches'] [data-value='sepia'] {
+  background: #f5e9d0;
+  color: #3b2d1f;
+}
+
+.reflow-choice[data-look='swatches'] [data-value='dark'] {
+  background: #1e1f21;
+  color: #d9d5cb;
+}
+
+.reflow-choice[data-look='swatches'] [data-value='custom'] {
+  background: linear-gradient(var(--own-paper) 0 58%, var(--surface-raised) 58%);
+  color: var(--text);
+}
+
+.reflow-choice[data-look='swatches'] [data-value='custom'] .reader-sample {
+  color: var(--own-ink);
+}
+
+.reader-colours {
+  display: grid;
+  gap: .5rem;
+  margin-block-start: .75rem;
+}
+
+.reader-colours label {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  font-size: var(--text-label);
+}
+
+.reader-colours input {
+  inline-size: 3.5rem;
+  min-block-size: 2.5rem;
+  padding: .2rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  cursor: pointer;
+}
+
+.reader-colours > button {
+  justify-self: start;
+}
+
+.reader-toggle {
+  margin-block: .75rem;
+}
+
+.reader-appearance > .reader-toggle:first-child {
+  margin-block-start: 0;
+}
+
+.reader-toggle > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-block-size: 2rem;
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+
+.reader-toggle input {
+  flex: none;
+  appearance: none;
+  position: relative;
+  inline-size: 2.5rem;
+  block-size: 1.5rem;
+  margin: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-full);
+  background: var(--surface-sunken);
+  cursor: pointer;
+}
+
+.reader-toggle input::before {
+  content: '';
+  position: absolute;
+  inset-block-start: .1875rem;
+  inset-inline-start: .1875rem;
+  inline-size: 1rem;
+  block-size: 1rem;
+  border-radius: 50%;
+  background: var(--text-muted);
+  transition: translate .15s;
+}
+
+.reader-toggle input:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.reader-toggle input:checked::before {
+  background: var(--accent-text);
+  translate: 1rem 0;
+}
+
+.reflow-hint {
+  margin-block: .35rem;
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.reflow-hint[data-kind='warning'] {
+  color: var(--warning);
+}
+
+.reader-reset {
+  margin-block-start: .25rem;
+}
+
+/* Highlights */
+
+.reflow-highlights {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reflow-highlights li {
+  padding-block: .75rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.reflow-highlights blockquote {
+  display: -webkit-box;
+  margin: 0 0 .5rem;
+  padding-inline-start: .75rem;
+  border-inline-start: 4px solid #f8e08c;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+  overflow: hidden;
+  font-family: var(--font-book);
+}
+
+.reflow-highlights [data-color='green'] blockquote {
+  border-color: #b4dc9b;
+}
+
+.reflow-highlights [data-color='blue'] blockquote {
+  border-color: #a5d0f5;
+}
+
+.reflow-highlights [data-color='pink'] blockquote {
+  border-color: #f7b7ce;
+}
+
+.reflow-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+}
+
+/* About this text */
+
+.reflow-notes {
+  margin-block: 1.25rem 0;
+}
+
+.reflow-notes ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reflow-notes > ul > li {
+  padding-block: .75rem;
+  border-block-start: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.reflow-notes h4 {
+  margin: 0 0 .5rem;
+  font-size: .9375rem;
+}
+
+.reflow-notes[data-kind='warning'] h4 {
+  color: var(--warning);
+}
+
+.reflow-notes li ul {
+  margin-block-start: .4rem;
+  padding-inline-start: .75rem;
+  border-inline-start: 2px solid var(--line);
+}
+
+/* What is going on with the open book */
+
+.reflow-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem 1rem;
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.reflow-strip p,
+.reader-notice p {
+  margin: 0;
+}
+
+.reflow-strip progress {
+  flex: 1 1 8rem;
+  min-inline-size: 0;
+  max-inline-size: 20rem;
+}
+
+.reader-panel .reflow-strip {
+  margin-block-end: 1rem;
+}
+
+.reader-notices {
+  grid-area: 2 / 1;
+}
+
+.reader-notice {
+  display: flex;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding: .5rem 1rem;
+  border-block-end: 1px solid var(--line);
+  background: var(--surface-raised);
+  font-size: var(--text-label);
+  overflow-wrap: anywhere;
+}
+
+.reader-notice > p {
+  flex: 1 1 auto;
+}
+
+/* Two answers need more room than is left beside a sentence. */
+.reader-notice:has(> .reflow-buttons) {
+  flex-wrap: wrap;
+}
+
+.reader-notice:has(> .reflow-buttons) > p {
+  flex-basis: 100%;
+}
+
+.reader-notice > .reflow-buttons button {
+  padding-inline: .5rem;
+}
+
+.reader-notice[data-kind='problem'] {
+  color: var(--danger);
+}
+
+.reader-preparation {
+  grid-area: 3 / 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .5rem 1rem;
+  padding-inline: 1rem;
+}
+
+.reader-preparation:has(> .reflow-strip, > button) {
+  padding-block: .4rem;
+  border-block-end: 1px solid var(--line);
+}
+
+.reader-preparation > .reflow-strip {
+  flex: 1 1 9rem;
+}
+
+/* Cards over the lower margin of the pages. */
+.reader-notices[data-over-text] {
+  grid-area: 4 / 1;
+  z-index: 4;
+  align-self: end;
+  justify-self: center;
+  display: grid;
+  gap: .5rem;
+  box-sizing: border-box;
+  inline-size: fit-content;
+  max-inline-size: min(36rem, 100% - 1.5rem);
+  margin-block-end: .75rem;
+}
+
+.reader-asks:not([data-asking]) > .reflow-strip {
+  display: none;
+}
+
+.reader-notices[data-over-text] .reader-notice,
+.reader-asks[data-asking] {
+  padding: .5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+}
+
+.reader-asks[data-asking] {
+  display: flex;
+  align-items: center;
+  gap: .5rem 1rem;
+}
+
+.reflow-toast {
+  position: absolute;
+  z-index: 8;
+  inset-block-end: 5.5rem;
+  inset-inline: .75rem;
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  inline-size: fit-content;
+  max-inline-size: 30rem;
+  margin-inline: auto;
+  padding: .5rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-2);
+  font-size: var(--text-label);
+}
+
+.reflow-toast p {
+  margin: 0;
+}
+
+.reflow-toast[data-kind='problem'] {
+  border-color: var(--danger);
+}
+
+.reflow-toast[data-kind='quiet'] {
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+
+.reflow-reader .reflow-link {
+  flex: none;
+  border-color: transparent;
+  background: none;
+  font: var(--text-label)/1.2 system-ui, sans-serif;
+  text-decoration: underline;
+  text-underline-offset: .2em;
+}
+
+/* The page with the list of books. A file name can be one long word. */
+
+.reflow-view > p {
+  overflow-wrap: anywhere;
+}
+
+/* While there is no book to show */
+
+.reader-state {
+  grid-area: 2 / 1 / -1 / -1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.reader-state p {
+  max-inline-size: 34rem;
+  margin: 0;
+}
+
+.reflow-password {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  max-inline-size: 34rem;
+}
+
+.reflow-password > h3 {
+  margin: 0;
+}
+
+.reflow-password input {
+  box-sizing: border-box;
+  inline-size: min(20rem, 100%);
+  min-block-size: 2.75rem;
+  padding-inline: .75rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+}
+
+/* Menu of selected words */
+
+.reflow-menu {
+  position: fixed;
+  z-index: 7;
+  display: grid;
+  max-inline-size: calc(100vw - 1.25rem);
+  padding: .25rem;
+  border: 1px solid var(--line);
+  border-radius: calc(var(--radius) + .125rem);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-3);
+}
+
+.reflow-menu-row {
+  display: flex;
+  align-items: center;
+}
+
+.reflow-menu-row + .reflow-menu-row {
+  border-block-start: 1px solid var(--line);
+  margin-block-start: .25rem;
+  padding-block-start: .25rem;
+}
+
+.reflow-reader .reflow-menu button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1 1 auto;
+  gap: .5rem;
+  min-block-size: 2.5rem;
+  padding-inline: .7rem;
+  border-color: transparent;
+  background: none;
+  box-shadow: none;
+  font-size: var(--text-label);
+  white-space: nowrap;
+}
+
+.reflow-reader .reflow-menu button:hover:not([aria-disabled='true']) {
+  border-color: transparent;
+  background: var(--surface-hover);
+}
+
+.reflow-swatches {
+  display: flex;
+}
+
+.reflow-reader .reflow-menu .reflow-swatches button {
+  min-inline-size: 2.5rem;
+  padding: 0;
+}
+
+.reflow-swatch {
+  flex: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  border: 1px solid rgb(0 0 0 / .25);
+  border-radius: 50%;
+  background: #f8e08c;
+}
+
+.reflow-swatch[data-color='green'] {
+  background: #b4dc9b;
+}
+
+.reflow-swatch[data-color='blue'] {
+  background: #a5d0f5;
+}
+
+.reflow-swatch[data-color='pink'] {
+  background: #f7b7ce;
+}
+
+button[aria-pressed='true'] > .reflow-swatch {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* A phone, and a tablet beside another window: tools at the lower edge, and panels over the lower part of the book. */
+
+@media (max-width: 43.7rem) {
+  .reflow-reader {
+    grid-template: auto auto auto minmax(0, 1fr) auto auto / minmax(0, 1fr);
+  }
+
+  .reader-bar {
+    display: contents;
+  }
+
+  .reader-top {
+    grid-area: 1 / 1;
+    z-index: 6;
+    min-block-size: var(--bar);
+    padding: env(safe-area-inset-top) calc(.25rem + var(--safe-right)) 0 calc(.25rem + var(--safe-left));
+    border-block-end: 1px solid var(--line);
+    background: var(--surface-raised);
+  }
+
+  .reader-tools {
+    grid-area: 6 / 1;
+    z-index: 6;
+    display: grid;
+    grid-auto-columns: minmax(0, 1fr);
+    grid-auto-flow: column;
+    gap: 0;
+    padding: 0 calc(.25rem + var(--safe-right)) env(safe-area-inset-bottom) calc(.25rem + var(--safe-left));
+    border-inline-start: 0;
+    background: var(--surface-raised);
+  }
+
+  .reflow-reader .reader-tool {
+    flex-direction: column;
+    gap: .1rem;
+    min-inline-size: 0;
+    min-block-size: 3.25rem;
+    padding-inline: 0;
+  }
+
+  .reader-tool > span {
+    display: block;
+    font-size: .6875rem;
+    line-height: 1.2;
+  }
+
+  .reader-tool[data-news]::after {
+    inset-inline-start: calc(50% + .35rem);
+  }
+
+  .reflow-footer {
+    padding-block-end: .15rem;
+    column-gap: .25rem;
+  }
+
+  .reader-turn > span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+
+  .reflow-reader .reader-turn {
+    justify-content: center;
+    min-inline-size: 2.75rem;
+    padding-inline: 0;
+  }
+
+  .reader-panel {
+    /* Ends above the tools, so that they lead from one panel to the next. */
+    grid-area: 2 / 1 / 6 / auto;
+    z-index: 7;
+    align-self: end;
+    inline-size: 100%;
+    max-block-size: min(82%, 40rem);
+    padding-inline: var(--safe-left) var(--safe-right);
+    border-inline-start: 0;
+    border-block-start: 1px solid var(--line);
+    border-radius: 1rem 1rem 0 0;
+    box-shadow: 0 -.5rem 2rem rgb(0 0 0 / .18);
+    overflow: hidden;
+  }
+
+  .reflow-toast {
+    inset-block-end: 9rem;
+  }
+}
+
+@media (max-width: 26rem) {
+  .reader-switch {
+    margin-inline-end: 0;
+  }
+
+  .reflow-reader .reader-switch button {
+    padding-inline: .55rem;
+  }
+}
+
+/* A phone on its side. */
+@media (max-height: 30rem) {
+  .reflow-reader {
+    --bar: 2.75rem;
+  }
+
+  /* One row, because every line of text counts here. */
+  .reflow-footer {
+    grid-template: 'back slider place next' auto / auto minmax(0, 1fr) auto auto;
+    padding-block: 0 env(safe-area-inset-bottom);
+  }
+}
+
+@media (pointer: coarse), (max-width: 40rem) {
+  .reflow-reader :is(.reader-button, .reader-tool, .reader-turn, .reader-contents button) {
+    min-inline-size: 2.75rem;
+    min-block-size: 2.75rem;
+  }
+
+  .reflow-reader .reader-switch button {
+    min-block-size: 2.75rem;
+  }
+
+  .reflow-reader .reflow-menu button {
+    min-block-size: 2.75rem;
+  }
+
+  .reflow-reader .reflow-menu .reflow-swatches button {
+    min-inline-size: 2.75rem;
+  }
+
+  .reflow-choice label > span {
+    padding-block: .8rem;
+  }
+
+  .reader-toggle > label {
+    min-block-size: 2.75rem;
+  }
+
+  .reader-slider {
+    --thumb: 1.375rem;
+    block-size: 2rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reflow-reader[data-controls='auto'] :is(.reader-bar, .reader-top, .reflow-footer, .reader-tools),
+  .reader-toggle input::before {
+    transition: none;
+  }
+
+  .reflow-reader[data-bare] :is(.reader-bar, .reader-top, .reflow-footer, .reader-tools) {
+    translate: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .reflow-choice input:checked + span,
+  .reflow-track > span,
+  .reader-toggle input:checked,
+  .reader-switch button[aria-pressed='true'],
+  .reader-tool[aria-expanded='true'] {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+
+  .reflow-track {
+    border: 1px solid CanvasText;
+  }
+
+  .reader-slider input::-webkit-slider-thumb {
+    background: ButtonText;
+  }
+
+  .reflow-swatch,
+  .reflow-choice[data-look='swatches'] label > span {
+    forced-color-adjust: none;
+  }
+
+  .reflow-reader button[aria-disabled='true'] {
+    border-color: GrayText;
+    color: GrayText;
+    opacity: 1;
+  }
+}

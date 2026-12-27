@@ -54,3 +54,15 @@ export function buildText({ pages, outline = [], pageCount = pages.length }: Boo
     unmeasured: shown.filter(isUnreadable).map(({ pageIndex }) => pageIndex),
   };
 }
+
+/** JSON has no maps and sets. */
+export function packText({ text, unmeasured }: BuiltText): string {
+  const { pageSizes, startNotices, notices, apart } = text.facts;
+  return JSON.stringify({ text: { ...text, facts: { pageSizes: [...pageSizes], startNotices: [...startNotices], notices: [...notices], apart: [...apart] } }, unmeasured });
+}
+
+export function unpackText(content: string): BuiltText {
+  const { text, unmeasured } = JSON.parse(content) as BuiltText;
+  const { pageSizes, startNotices, notices, apart } = text.facts;
+  return { text: { ...text, facts: { pageSizes: new Map(pageSizes), startNotices: new Map(startNotices), notices: new Map(notices), apart: new Set(apart) } }, unmeasured };
+}

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent, RefObject } from 'react';
+import type { RefObject } from 'react';
 import type { Locator, ReflowDocument, TextRange } from '../document/model';
 import { domFromRange, rangesFromDom, visibleWords, wordOnNextLine } from './dom-selection';
 import { createLocator } from './locator';
+import type { BookKey } from './use-held-keys';
 
-/** Position is relative to the stage. Touch keeps the menu clear of the system's own handles. */
+/** Where the words are in the window. Touch keeps the menu clear of the system's own handles. */
 export type MenuPlace = { left: number; top: number; bottom: number; isTouch: boolean };
 export type ReaderMenu =
   | { kind: 'selection'; locator: Locator; place: MenuPlace }
@@ -12,14 +13,19 @@ export type ReaderMenu =
 
 type KeySelection = { anchor: TextRange; focus: TextRange };
 
-function placeOf(stage: HTMLElement, rect: DOMRect, isTouch: boolean): MenuPlace {
-  const box = stage.getBoundingClientRect();
-  return { left: (rect.left + rect.right) / 2 - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top, isTouch };
-}
+export const placeOf = (rect: DOMRect, isTouch: boolean): MenuPlace => (
+  { left: (rect.left + rect.right) / 2, top: rect.top, bottom: rect.bottom, isTouch }
+);
 
 const indexOf = (words: readonly TextRange[], word: TextRange) => (
   words.findIndex(({ blockId, start }) => blockId === word.blockId && start === word.start)
 );
+
+/** The highlight around the one word that the keyboard stands on. */
+function markAt(root: HTMLElement, { anchor, focus }: KeySelection) {
+  if (anchor.blockId !== focus.blockId || anchor.start !== focus.start) return null;
+  return domFromRange(root, focus)?.startContainer.parentElement?.closest<HTMLElement>('mark[data-highlight-id]') ?? null;
+}
 
 export function useSelection(document: ReflowDocument, stage: RefObject<HTMLElement | null>) {
   const [menu, setMenu] = useState<ReaderMenu | null>(null);
@@ -42,7 +48,7 @@ export function useSelection(document: ReflowDocument, stage: RefObject<HTMLElem
       setMenu((previous) => (previous?.kind === 'selection' ? null : previous));
       return;
     }
-    setMenu({ kind: 'selection', locator, place: placeOf(root, range.getBoundingClientRect(), isTouch.current) });
+    setMenu({ kind: 'selection', locator, place: placeOf(range.getBoundingClientRect(), isTouch.current) });
   }, [document, stage]);
 
   const clear = useCallback(() => {
@@ -96,10 +102,8 @@ export function useSelection(document: ReflowDocument, stage: RefObject<HTMLElem
   }, [menu]);
 
   const openHighlight = useCallback((id: string, element: HTMLElement) => {
-    const root = stage.current;
-    if (!root) return;
-    setMenu({ kind: 'highlight', id, place: placeOf(root, element.getBoundingClientRect(), isTouch.current) });
-  }, [stage]);
+    setMenu({ kind: 'highlight', id, place: placeOf(element.getBoundingClientRect(), isTouch.current) });
+  }, []);
 
   function select(root: HTMLElement, words: readonly TextRange[], next: KeySelection) {
     keys.current = next;
@@ -117,17 +121,24 @@ export function useSelection(document: ReflowDocument, stage: RefObject<HTMLElem
   }
 
   /** Returns true when the key belonged to selecting text. */
-  function onKey(event: KeyboardEvent): boolean {
+  function onKey(event: BookKey): boolean {
     const root = stage.current;
     if (!root) return false;
-    if (event.key === 'Enter' && (menu || keys.current)) {
-      const button = menuElement.current?.querySelector('button');
-      if (button) {
-        button.focus();
-      } else {
-        wantsMenuFocus.current = true;
-        read();
+    if (event.key === 'Enter' && keys.current) {
+      const mark = markAt(root, keys.current);
+      wantsMenuFocus.current = true;
+      // A word inside a highlight, without more around it, means the highlight.
+      if (mark) {
+        // Without a selection nothing replaces this menu with one for new highlights.
+        window.getSelection()?.removeAllRanges();
+        openHighlight(mark.dataset.highlightId!, mark);
       }
+      // The menu may still show what was selected a moment ago, because it follows the selection with a delay.
+      else read();
+      return true;
+    }
+    if (event.key === 'Enter' && menu) {
+      menuElement.current?.querySelector('button')?.focus();
       return true;
     }
     const words = event.key === 'Enter' || keys.current ? visibleWords(root) : [];

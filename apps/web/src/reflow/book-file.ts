@@ -1,8 +1,7 @@
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import type { Locator, SourcePage } from '../document/model';
 import { maxPdfBytes, readPdf } from '../pdf-source';
-import { isReadable, isUpToDate } from '../storage/book-pages';
-import { announce } from '../storage/changes';
+import { getPage, isReadable, isUpToDate } from '../storage/book-pages';
 import { StorageError } from '../storage/errors';
 import { assertPdf } from '../storage/import-file';
 import type { StoredBook } from '../storage/library-db';
@@ -12,8 +11,8 @@ import { getBook } from '../storage/journal';
 import { prepareBook } from '../storage/prepare-book';
 import type { PrepareOptions } from '../storage/prepare-book';
 import { readPages } from '../storage/read-pages';
-import { addHighlight, deleteAnnotation, getAnnotations, getPosition, savePosition } from '../storage/reading';
-import type { Annotation, ReadingMode, ReadingPosition } from '../storage/reading';
+import { addAnnotation, changeAnnotation, deleteAnnotation, getAnnotations, getPosition, savePosition } from '../storage/reading';
+import type { Annotation, HighlightColor, NewAnnotation, ReadingMode, ReadingPosition } from '../storage/reading';
 import type { TextSource } from './text-worker';
 
 export type OpenedPdf = {
@@ -39,6 +38,8 @@ export type PrepareRequest = PrepareOptions & {
 
 export type OpenRequest = { password: string | undefined; onReadError: (error: StorageError) => void };
 
+export type AnnotationChange = { color?: HighlightColor };
+
 /** Everything the reader needs from a book, wherever it is. Nothing of a temporary book outlives the tab. */
 export interface BookFile {
   /** Null for a book that is not stored. */
@@ -52,15 +53,17 @@ export interface BookFile {
   prepare(request: PrepareRequest): Promise<boolean>;
   /** Where the prepared pages are. */
   textSource(): TextSource;
+  /** One prepared page, whose recognized words lie over its picture. */
+  page(pageIndex: number): Promise<SourcePage | undefined>;
   annotations(): Promise<Annotation[]>;
-  addHighlight(locator: Locator): Promise<Annotation>;
+  addAnnotation(annotation: NewAnnotation): Promise<Annotation>;
+  changeAnnotation(id: string, change: AnnotationChange): Promise<Annotation>;
   removeAnnotation(id: string): Promise<void>;
   position(): Promise<ReadingPosition | undefined>;
   savePosition(mode: ReadingMode, locator: Locator, adviceSeen: boolean): Promise<void>;
 }
 
 export function storedFile({ id, name, fileId }: StoredBook): BookFile {
-  const tellOthers = () => announce({ kind: 'annotations', bookId: id });
   return {
     id,
     name,
@@ -78,16 +81,11 @@ export function storedFile({ id, name, fileId }: StoredBook): BookFile {
     },
     prepare: (request) => prepareBook(id, request),
     textSource: () => ({ bookId: id }),
+    page: async (pageIndex) => (await getPage(id, pageIndex))?.page,
     annotations: () => getAnnotations(id),
-    async addHighlight(locator) {
-      const annotation = await addHighlight(id, locator);
-      tellOthers();
-      return annotation;
-    },
-    async removeAnnotation(annotationId) {
-      await deleteAnnotation(annotationId);
-      tellOthers();
-    },
+    addAnnotation: (annotation) => addAnnotation(id, annotation),
+    changeAnnotation,
+    removeAnnotation: deleteAnnotation,
     position: () => getPosition(id),
     savePosition: (mode, locator, adviceSeen) => savePosition(id, mode, locator, adviceSeen),
   };
@@ -100,7 +98,8 @@ export function temporaryFile(file: File): BookFile {
   const pages = new Map<number, SourcePage>();
   const failed = new Set<number>();
   let pageCount = Infinity;
-  let highlightCount = 0;
+  const annotations = new Map<string, Annotation>();
+  let annotationCount = 0;
   const isComplete = () => pages.size >= pageCount;
   return {
     id: null,
@@ -134,13 +133,23 @@ export function temporaryFile(file: File): BookFile {
       return wanted.length > 0;
     },
     textSource: () => ({ pages: [...pages.values()].sort((a, b) => a.pageIndex - b.pageIndex) }),
-    annotations: async () => [],
-    async addHighlight(locator) {
+    page: async (pageIndex) => pages.get(pageIndex),
+    annotations: async () => [...annotations.values()],
+    async addAnnotation(added) {
       const now = Date.now();
-      highlightCount += 1;
-      return { id: `unstored-${highlightCount}`, bookId: '', kind: 'highlight', locator, createdAt: now, updatedAt: now };
+      annotationCount += 1;
+      const annotation: Annotation = { ...added, id: `unstored-${annotationCount}`, bookId: '', createdAt: now, updatedAt: now };
+      annotations.set(annotation.id, annotation);
+      return annotation;
     },
-    removeAnnotation: async () => undefined,
+    async changeAnnotation(id, { color }) {
+      const saved = annotations.get(id);
+      if (!saved) throw new StorageError('note-gone');
+      const changed: Annotation = { ...saved, ...(color && { color }), updatedAt: Date.now() };
+      annotations.set(id, changed);
+      return changed;
+    },
+    removeAnnotation: async (id) => { annotations.delete(id); },
     position: async () => undefined,
     savePosition: async () => undefined,
   };

@@ -1,7 +1,7 @@
 import { fileURLToPath } from 'node:url';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { pageStatus, showBook, stage } from './reader-page';
+import { closePanel, openPanel, pageStatus, showBook, stage } from './reader-page';
 
 /** What a careful host would send. The picture decoders of PDF.js are WebAssembly. */
 const policy = [
@@ -30,10 +30,9 @@ async function read(page: Page, name: string) {
   await page.getByLabel('Open a PDF').setInputFiles(fileURLToPath(new URL(`../apps/web/public/fixtures/${name}`, import.meta.url)));
   await showBook(page, 90_000);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
-  await page.getByRole('button', { name: 'Text', exact: true }).click();
-  const panel = page.getByRole('region', { name: 'Text and layout' });
+  const panel = await openPanel(page, 'Appearance');
   await panel.getByRole('radio', { name: 'Scroll', exact: true }).check({ force: true });
-  await panel.getByRole('button', { name: 'Close' }).click();
+  await closePanel(panel);
   return { outside, problems };
 }
 

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnnotationMode, OPS } from 'pdfjs-dist';
 import type { PDFDocumentProxy, RenderTask } from 'pdfjs-dist';
+import { depthLimit } from './draw-limit';
 import { extractText, previewDimensions } from './pdf-source';
 import { PageOcr } from './page-ocr';
 import { findOcrRegion } from './ocr-region';
@@ -53,6 +54,7 @@ export function PdfPage({
         canvas,
         viewport,
         annotationMode: AnnotationMode.ENABLE,
+        operationsFilter: depthLimit(),
       });
       await render.promise;
       if (signal.aborted) return;

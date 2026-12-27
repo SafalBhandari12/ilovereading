@@ -1,4 +1,5 @@
 import type { Locator } from '../document/model';
+import { announce } from './changes';
 import { StorageError } from './errors';
 import { result } from './idb';
 import { libraryDatabase, writeLibrary } from './library-db';
@@ -12,9 +13,13 @@ export type Annotation = {
   bookId: string;
   kind: 'highlight';
   locator: Locator;
+  /** Absent in records from before there was a choice. */
+  color?: HighlightColor;
   createdAt: number;
   updatedAt: number;
 };
+
+export type HighlightColor = 'yellow' | 'green' | 'blue' | 'pink';
 
 export type ReadingMode = 'text' | 'original';
 
@@ -43,19 +48,47 @@ export async function countAnnotations(bookId: string): Promise<number> {
   return result((await libraryDatabase()).transaction('annotations').objectStore('annotations').index('bookId').count(bookId));
 }
 
-/** Resolves when the highlight is on disk. Each one is a record of its own, so tabs cannot overwrite each other's. */
-export async function addHighlight(bookId: string, locator: Locator): Promise<Annotation> {
+export type NewAnnotation = { kind: Annotation['kind']; locator: Locator; color?: HighlightColor };
+
+/**
+ * Resolves when the record is on disk. Each one is a record of its own, so tabs cannot overwrite each other's.
+ * Adding, changing and deleting tell the other tabs.
+ */
+export async function addAnnotation(bookId: string, { kind, locator, color }: NewAnnotation): Promise<Annotation> {
   const now = Date.now();
-  const annotation: Annotation = { id: crypto.randomUUID(), bookId, kind: 'highlight', locator, createdAt: now, updatedAt: now };
+  const annotation: Annotation = {
+    id: crypto.randomUUID(), bookId, kind, locator, ...(color && { color }), createdAt: now, updatedAt: now,
+  };
   await writeLibrary(['books', 'annotations'], async (transaction) => {
     await assertStored(transaction, bookId);
     transaction.objectStore('annotations').add(annotation);
   });
+  announce({ kind: 'annotations', bookId });
   return annotation;
 }
 
-export function deleteAnnotation(id: string) {
-  return writeLibrary(['annotations'], (transaction) => { transaction.objectStore('annotations').delete(id); });
+/** Changes only what is given. */
+export async function changeAnnotation(id: string, { color }: { color?: HighlightColor }): Promise<Annotation> {
+  const changed = await writeLibrary(['annotations'], async (transaction) => {
+    const store = transaction.objectStore('annotations');
+    const saved = await result<Annotation | undefined>(store.get(id));
+    if (!saved) throw new StorageError('note-gone');
+    const next: Annotation = { ...saved, ...(color && { color }), updatedAt: Date.now() };
+    store.put(next);
+    return next;
+  });
+  announce({ kind: 'annotations', bookId: changed.bookId });
+  return changed;
+}
+
+export async function deleteAnnotation(id: string) {
+  const deleted = await writeLibrary(['annotations'], async (transaction) => {
+    const store = transaction.objectStore('annotations');
+    const saved = await result<Annotation | undefined>(store.get(id));
+    store.delete(id);
+    return saved;
+  });
+  if (deleted) announce({ kind: 'annotations', bookId: deleted.bookId });
 }
 
 export async function getPosition(bookId: string): Promise<ReadingPosition | undefined> {
@@ -65,11 +98,16 @@ export async function getPosition(bookId: string): Promise<ReadingPosition | und
 /** Written at every move, so it does not wait for the disk each time. Another tab may have stored the answer to the advice. */
 export function savePosition(bookId: string, mode: ReadingMode, locator: Locator, adviceSeen = false) {
   return writeLibrary(['books', 'positions'], async (transaction) => {
-    await assertStored(transaction, bookId);
     const positions = transaction.objectStore('positions');
-    const isSeen = adviceSeen || (await result<ReadingPosition | undefined>(positions.get(bookId)))?.adviceSeen;
+    // Asked together, because a closing tab may not wait for one more answer.
+    const [saved] = await Promise.all([
+      result<ReadingPosition | undefined>(positions.get(bookId)), assertStored(transaction, bookId),
+    ]);
+    const isSeen = adviceSeen || saved?.adviceSeen;
     positions.put({
       bookId, mode, locator, updatedAt: Date.now(), ...(isSeen ? { adviceSeen: true } : {}),
     } satisfies ReadingPosition);
+    // Without this WebKit loses the place when the page goes right after a move.
+    transaction.commit();
   }, 'relaxed');
 }

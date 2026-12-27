@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useState } from 'react';
-import type { Locator } from '../document/model';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { displayName } from '../file-name';
 import { onRemoteChange } from '../storage/changes';
 import { explainUnsaved, toStorageError } from '../storage/errors';
-import type { Annotation } from '../storage/reading';
-import type { BookFile } from './book-file';
+import type { Annotation, NewAnnotation } from '../storage/reading';
+import type { AnnotationChange, BookFile } from './book-file';
+import { readerTexts as texts } from './reader-texts';
 
 /** Highlights of one book. Each change is stored first and shown after that, so nothing only looks saved. */
 export function useAnnotations(file: BookFile) {
@@ -20,7 +20,7 @@ export function useAnnotations(file: BookFile) {
           setAnnotations(loaded);
           setProblem(null);
         },
-        () => { if (isActive) setProblem('The highlights of this book could not be loaded. Reload to try again.'); },
+        () => { if (isActive) setProblem(texts.highlightsNotLoaded); },
       );
     };
     if (file.id === null) return;
@@ -32,30 +32,35 @@ export function useAnnotations(file: BookFile) {
     };
   }, [file]);
 
-  const failure = useCallback((what: string, error: unknown) => (
-    `${what} ${explainUnsaved(toStorageError(error).code, displayName(file.name))}`
-  ), [file]);
+  const strict = useMemo(() => {
+    const show = (changed: Annotation) => {
+      setAnnotations((previous) => (previous.some(({ id }) => id === changed.id)
+        ? previous.map((annotation) => (annotation.id === changed.id ? changed : annotation))
+        : [...previous, changed]));
+    };
+    return {
+      add: async (annotation: NewAnnotation) => show(await file.addAnnotation(annotation)),
+      change: async (id: string, changed: AnnotationChange) => show(await file.changeAnnotation(id, changed)),
+      remove: async (id: string) => {
+        await file.removeAnnotation(id);
+        setAnnotations((previous) => previous.filter((annotation) => annotation.id !== id));
+      },
+    };
+  }, [file]);
 
-  /** Resolves to null when it is saved, or to what went wrong. */
-  const add = useCallback(async (locator: Locator): Promise<string | null> => {
+  /** Resolves to null when the change is saved, or to what went wrong. */
+  const told = useCallback(async (what: string, change: Promise<void>): Promise<string | null> => {
     try {
-      const added = await file.addHighlight(locator);
-      setAnnotations((previous) => [...previous.filter(({ id }) => id !== added.id), added]);
+      await change;
       return null;
     } catch (error) {
-      return failure('The highlight was not saved.', error);
+      return `${what} ${explainUnsaved(toStorageError(error).code, displayName(file.name))}`;
     }
-  }, [file, failure]);
+  }, [file]);
 
-  const remove = useCallback(async (id: string): Promise<string | null> => {
-    try {
-      await file.removeAnnotation(id);
-      setAnnotations((previous) => previous.filter((annotation) => annotation.id !== id));
-      return null;
-    } catch (error) {
-      return failure('The highlight was not removed.', error);
-    }
-  }, [file, failure]);
+  const add = useCallback((annotation: NewAnnotation) => told(texts.highlightNotSaved, strict.add(annotation)), [strict, told]);
+  const change = useCallback((id: string, changed: AnnotationChange) => told(texts.highlightNotChanged, strict.change(id, changed)), [strict, told]);
+  const remove = useCallback((id: string) => told(texts.highlightNotRemoved, strict.remove(id)), [strict, told]);
 
-  return { annotations, problem, add, remove };
+  return { annotations, problem, add, change, remove };
 }

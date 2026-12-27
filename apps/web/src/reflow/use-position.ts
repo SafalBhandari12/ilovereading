@@ -5,7 +5,7 @@ import { explainUnsaved, toStorageError } from '../storage/errors';
 import type { ReadingMode, ReadingPosition } from '../storage/reading';
 import type { BookFile } from './book-file';
 
-type Place = Pick<ReadingPosition, 'mode' | 'locator'>;
+export type Place = Pick<ReadingPosition, 'mode' | 'locator'>;
 
 /**
  * The reading place of one book. Each move is stored at once, because a closing tab does not wait for
