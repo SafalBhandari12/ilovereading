@@ -12,7 +12,9 @@
 
 ## Settings
 
-`settings-view/settings-view.tsx` lists the sections. Their addresses are `#settings/<id>`: `appearance`, `reader`, `library`, `offline`, `packs`, `backup`, `storage`, `privacy`, `accessibility`, `help`, `diagnostics`, `about`. Other parts of the app link to them, so keep the ids. The sections for offline use, backup and reading come from the folders of their owners.
+`settings-view/settings-view.tsx` lists the sections. Their addresses are `#settings/<id>`: `appearance`, `reader`, `library`, `offline`, `packs`, `backup`, `storage`, `privacy`, `accessibility`, `help`, `feedback`, `diagnostics`, `about`. Other parts of the app link to them, so keep the ids. The sections for offline use, backup and reading come from the folders of their owners.
+
+`diagnostics.ts` writes the text that a person can copy. It holds counts and versions only. A test looks for names of books in it.
 
 ## Pages outside of the app
 

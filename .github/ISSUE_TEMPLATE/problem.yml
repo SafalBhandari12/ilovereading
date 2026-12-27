@@ -1,0 +1,34 @@
+name: Problem
+description: Something does not work
+title: 'Problem: '
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Everybody can read what you write here. Please leave out names, titles and text of your books, and do not attach a PDF that is not yours to share.
+        The app never sends anything by itself. You find its version and facts about your browser under "Feedback" in the app.
+  - type: textarea
+    id: steps
+    attributes:
+      label: What did you do?
+      description: The steps, so that somebody else can try them.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: facts
+    attributes:
+      label: Facts about the app and the browser
+      description: From the feedback page of the app. Check them before you paste them.
+      render: text
+  - type: checkboxes
+    id: loss
+    attributes:
+      label: Is anything lost?
+      options:
+        - label: A book, a note, a highlight or my place in a book is gone.

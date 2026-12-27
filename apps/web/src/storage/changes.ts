@@ -8,6 +8,8 @@ export type Change =
   | { kind: 'index'; bookId: string | null }
   /** Books were added, removed or repaired. */
   | { kind: 'library' }
+  /** The unfinished feedback was stored or deleted. */
+  | { kind: 'feedback-draft' }
   /** Titles, covers, collections, tags or states of books changed. */
   | { kind: 'details' }
   /** The tab that prepares texts in the background tells the others how far it is, what failed and what was asked for. */

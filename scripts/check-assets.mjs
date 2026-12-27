@@ -1,13 +1,19 @@
 // Checks a finished build before it goes to the host: every file has a known origin, every package a
 // licence that fits, and nothing breaks a limit of Cloudflare Pages.
 // Usage: node scripts/check-assets.mjs [folder]   (default: apps/web/dist, or READER_OUT_DIR)
-/* global process, console, URL */
+//        node scripts/check-assets.mjs [folder] --site https://example.org
+// The second form also asks a site for every file, and compares what it sends with the build.
+/* global process, console, fetch, URL */
+import { Buffer } from 'node:buffer';
 import { readFile, readdir, stat } from 'node:fs/promises';
 import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const folder = resolve(process.argv[2] || join(root, 'apps/web', process.env.READER_OUT_DIR ?? 'dist'));
+const [first, second, third] = process.argv.slice(2);
+const site = first === '--site' ? second : second === '--site' ? third : undefined;
+if (process.argv.includes('--site') && !site) throw new Error('--site needs the address of the site, for example https://example.org');
+const folder = resolve((first !== '--site' && first) || join(root, 'apps/web', process.env.READER_OUT_DIR ?? 'dist'));
 
 /** Free plan. https://developers.cloudflare.com/pages/platform/limits/, read on 2026-12-27. */
 const limits = { files: 20_000, fileBytes: 25 * 1024 * 1024, headerRules: 100, headerLine: 2000 };
@@ -73,6 +79,30 @@ async function checkHost(files) {
   for (const line of lines) if (line.length > limits.headerLine) problems.push(`A line of _headers has ${line.length} signs. The limit is ${limits.headerLine}.`);
 }
 
+/** The host leaves out ".html" and sends everybody to the short address. */
+const addressOf = (path) => `/${path.replace(/(^|\/)index\.html$/, '$1').replace(/\.html$/, '')}`;
+
+/** Any change on the way, even a useful one, makes the offline setup refuse the file. */
+async function checkSite(origin, files) {
+  const queue = files.filter(({ path }) => path !== '_headers' && path !== '404.html');
+  const get = (path) => fetch(new URL(path, origin), { redirect: 'manual' });
+  const work = async () => {
+    for (let file = queue.pop(); file; file = queue.pop()) {
+      const address = addressOf(file.path);
+      const response = await get(address);
+      const isSame = response.status === 200 && Buffer.from(await response.arrayBuffer()).equals(await readFile(join(folder, file.path)));
+      if (!isSame) problems.push(`${origin}${address} answers ${response.status}, and not with the file of this build.`);
+      if (!response.headers.get('content-security-policy')) problems.push(`${origin}${address} has no content policy.`);
+    }
+  };
+  await Promise.all(Array.from({ length: 8 }, work));
+  for (const path of ['/missing', '/assets/missing.js', '/_headers', '/dictionary/en/shards/missing.bin']) {
+    const response = await get(path);
+    if (response.status !== 404) problems.push(`${origin}${path} answers ${response.status} in the place of 404.`);
+    if (/immutable|max-age=[1-9]/.test(response.headers.get('cache-control') ?? '')) problems.push(`${origin}${path} may be kept by the browser, although it does not exist.`);
+  }
+}
+
 const licenceOf = ({ license, licenses }) => (typeof license === 'string' ? license : license?.type ?? licenses?.map(({ type }) => type).join(' OR ') ?? 'none');
 /** An "OR" leaves the choice to us. An "AND" does not. */
 const fits = (licence, allowed) => licence.replace(/[()]/g, '').split(' OR ').some((choice) => choice.split(' AND ').every((part) => allowed.includes(part.trim())));
@@ -129,6 +159,7 @@ const origins = readOrigins(inventory);
 const files = await filesOf(folder).catch(() => { throw new Error(`There is no build in ${folder}. Run "pnpm build" first.`); });
 checkFiles(files, origins);
 const [packages] = await Promise.all([checkPackages(inventory), checkHost(files)]);
+if (site) await checkSite(new URL(site).origin, files);
 const largest = files.reduce((a, b) => (b.bytes > a.bytes ? b : a));
 
 console.log(`${files.length} files of ${limits.files}, ${mebibytes(files.reduce((sum, { bytes }) => sum + bytes, 0))} in all.`);

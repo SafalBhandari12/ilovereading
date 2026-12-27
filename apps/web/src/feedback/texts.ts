@@ -1,0 +1,63 @@
+export const texts = {
+  title: 'Feedback',
+  loading: 'Loading…',
+  intro: 'Tell us what does not work, or what you miss. This app has no server that takes messages, so it sends nothing by itself. You write here, and then you pass the text on.',
+
+  sectionIntro: 'Something does not work, or you have an idea? Write it down here. You see everything before you pass it on.',
+  open: 'Write feedback',
+  noAnalytics: 'The app does not count or report how you use it, so we only know what you tell us.',
+
+  kind: 'What is it about?',
+  kinds: { problem: 'Problem', idea: 'Idea', other: 'Something else' },
+  text: 'Your message',
+  textHint: 'For a problem: what did you do, what happened, and what did you expect? Leave out names, titles and text from your books.',
+  empty: 'Write your message first.',
+  tooLong: (length: number, limit: number) => `This text is too long to be pasted here, so nothing was added. The field would have ${length.toLocaleString('en')} characters, and it takes ${limit.toLocaleString('en')}. Paste the part that matters, or pass the whole text on as a file of its own.`,
+
+  addFacts: 'Add facts about this app and browser',
+  addFactsHint: 'They help to find a fault. They say nothing about your books.',
+  facts: 'Facts that will be added',
+  factsHint: 'You can change or delete any line.',
+  collecting: 'Checking this browser…',
+
+  draftSaved: 'Draft saved on this device.',
+  draftFailed: 'The draft could not be saved on this device. Copy your text before you leave this page.',
+  draftUnread: 'An earlier draft could not be read. What you write now may not be kept either.',
+  deleteDraft: 'Delete the draft',
+  draftDeleted: 'The draft was deleted.',
+  deleteFailed: 'The draft could not be deleted. Try again.',
+  draftFollowed: 'The draft was changed in another tab. You see what is saved now.',
+  draftGone: 'The draft was deleted in another tab.',
+  changedElsewhere: 'The draft was changed in another tab while you wrote here. Your text is not saved. If you keep it, it replaces the other one.',
+  keepOwn: 'Keep this text',
+  takeOther: 'Use the other text',
+  deletedElsewhere: 'The draft was deleted in another tab while you wrote here. Your text is not saved.',
+  saveOwn: 'Save this text',
+
+  passOn: 'Pass it on',
+  whole: 'Show the whole message',
+  wholeLabel: 'The whole message',
+  copy: 'Copy the text',
+  copied: 'Copied. The app sent nothing. Paste the text where you want it to go.',
+  notCopied: 'The browser did not allow copying. The whole message is selected below, so you can copy it yourself.',
+  save: 'Save as a file',
+  saved: 'The download was started. The app sent nothing.',
+  fileName: 'feedback.txt',
+
+  goPublic: 'Report it in public…',
+  publicTitle: 'Everybody will be able to read this',
+  publicText: 'This opens a form of GitHub, a public website, in a new tab. You need an account there, and your account name will be shown beside the text.',
+  publicFilled: 'Opening the form already gives your message to GitHub. It becomes public when you submit the form there. The address of the form contains the message, so your browser may keep it in its history.',
+  publicLong: 'Your message is too long to be filled in for you. Copy it first, then paste it into the form.',
+  openForm: 'Open the public form',
+  cancel: 'Cancel',
+  opened: 'If the form opened in a new tab, go on there. The app cannot see whether you submitted it.',
+
+  messageKind: 'Kind',
+  messageFacts: 'About the app and the browser',
+
+  fact: {
+    version: 'App version', development: 'development', browser: 'Browser', screen: 'Screen', window: 'Window',
+    pixels: (width: number, height: number) => `${width} x ${height}`,
+  },
+};

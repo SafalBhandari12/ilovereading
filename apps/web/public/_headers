@@ -4,6 +4,7 @@
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=(), usb=()
   Cross-Origin-Opener-Policy: same-origin
+  Strict-Transport-Security: max-age=31536000
 # The offline files are checked by their hash, so the host must not change a page on its way.
 /
   Cache-Control: public, max-age=0, must-revalidate, no-transform

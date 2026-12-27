@@ -130,7 +130,7 @@ test('the state of the offline files is at the end of the menu, on every view', 
   const chip = page.getByRole('banner').getByRole('link', { name: 'Save for offline use' });
   for (const [width, height] of [[1440, 900], [768, 1024]] as const) {
     await page.setViewportSize({ width, height });
-    for (const view of ['library', 'notes', 'dictionary', 'device']) {
+    for (const view of ['library', 'notes', 'dictionary', 'feedback']) {
       await page.goto(`/app#${view}`);
       await expect(chip).toBeVisible();
       const [box, last] = [(await chip.boundingBox())!, (await page.getByRole('navigation', { name: 'Main' }).getByRole('link').last().boundingBox())!];
@@ -148,6 +148,15 @@ test('the state of the offline files is at the end of the menu, on every view', 
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(page.getByRole('banner').getByRole('link', { name: 'Library' })).toBeVisible();
   await expect(chip).toBeHidden();
+});
+
+test('the settings lead to the form for feedback', async ({ page }) => {
+  await page.goto('/app#settings/feedback');
+  await expect(page.getByRole('heading', { name: 'Feedback', level: 2 })).toBeFocused();
+  await page.getByRole('link', { name: 'Write feedback' }).click();
+  await expect(page).toHaveURL(/#feedback$/);
+  await expect(page).toHaveTitle('Feedback – Offline Reader');
+  await expect(page.getByLabel('Your message')).toBeVisible();
 });
 
 test('the first link leads past the menu', async ({ page }) => {

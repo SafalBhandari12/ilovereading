@@ -23,6 +23,7 @@ const views: readonly View[] = [
   { id: 'dictionary', label: texts.dictionary, View: lazy(() => import('../dictionary/dictionary-panel')) },
   { id: 'settings', label: texts.settings, View: lazy(() => import('../settings-view/settings-view')) },
   // Reached from the settings, from tests and by address only.
+  { id: 'feedback', label: texts.feedback, View: lazy(() => import('../feedback/feedback-view')) },
   { id: 'reader', label: texts.reader, View: ReaderPanel },
   { id: 'device', label: texts.device, View: DeviceView },
   { id: 'inspect', label: texts.inspect, View: lazy(async () => ({ default: (await import('../pdf-inspector')).PdfInspector })) },

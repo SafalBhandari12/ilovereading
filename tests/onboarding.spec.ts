@@ -73,6 +73,8 @@ test.describe('tour', () => {
     await expect(step(page, 3)).toBeVisible();
     await page.keyboard.press('Escape');
     await expect(tour(page)).toHaveCount(0);
+    // A page that is reloaded at the same moment can lose what it is just writing.
+    await expect.poll(async () => (await records<{ id: string; value: { status: string; step: number } }>(page, 'preferences')).find(({ id }) => id === 'onboarding')?.value).toMatchObject({ status: 'left', step: 2 });
 
     await page.reload();
     await page.getByRole('button', { name: 'Go on with the tour' }).click();

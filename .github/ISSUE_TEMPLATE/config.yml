@@ -1,0 +1,2 @@
+# The feedback page of the app opens a blank issue with its text filled in, so blank issues have to stay allowed.
+blank_issues_enabled: true

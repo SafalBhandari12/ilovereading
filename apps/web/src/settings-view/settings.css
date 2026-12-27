@@ -123,6 +123,18 @@
   opacity: 0;
 }
 
+/* The colours of the border and the shadow are gone here. */
+@media (forced-colors: active) {
+  .settings-themes label:has(:checked) {
+    outline: 2px solid Highlight;
+  }
+
+  .settings-themes label:has(:focus-visible) {
+    outline: 3px double CanvasText;
+    outline-offset: 2px;
+  }
+}
+
 /* A small window in the colours of the theme. */
 .settings-theme {
   display: grid;
@@ -215,6 +227,15 @@
 
 .settings-content > section > ul > li {
   padding-block: .15rem;
+}
+
+.settings-report {
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding: var(--space-3);
+  background: var(--surface-sunken);
+  font: .8125rem / 1.6 ui-monospace, Consolas, monospace;
+  resize: vertical;
 }
 
 @media (max-width: 68rem) {

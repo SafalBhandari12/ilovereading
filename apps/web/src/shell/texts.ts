@@ -11,6 +11,7 @@ export const texts = {
   reader: 'Reading',
   inspect: 'Inspect a PDF',
   device: 'Device check',
+  feedback: 'Feedback',
   importing: 'Adding books',
   licences: 'Open-source licences',
   ocrLicences: 'Text recognition licences',
