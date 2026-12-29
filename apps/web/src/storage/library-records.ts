@@ -102,3 +102,5 @@ export type SearchPart = { bookId: string; part: number; value: unknown };
 export type BackupRecord = { id: string; at: number; kind: 'full' | 'notes'; status: 'saved' | 'started'; size: number | null };
 /** Kept beside the drafts, see waiting-files.ts. */
 export type WaitingFiles = { id: string; names: string[]; startedAt: number; updatedAt: number };
+/** `kind` is one of feedback/message.ts, or missing when none was chosen. */
+export type FeedbackDraft = { id: string; kind?: string; text: string; diagnostics: string | null; createdAt: number; updatedAt: number };

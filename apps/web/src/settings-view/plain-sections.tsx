@@ -1,7 +1,9 @@
+import { useEffect, useRef, useState } from 'react';
 import { OnlineLookupSetting } from '../dictionary/pack-list';
 import { packs } from '../dictionary/packs';
 import { thisVersion } from '../offline/this-version';
 import { TourButton } from '../onboarding/tour-button';
+import { writeReport } from './diagnostics';
 import { Section } from './section';
 import { texts } from './texts';
 import { useMediaQuery } from './use-media-query';
@@ -57,12 +59,33 @@ export function HelpSection() {
 }
 
 export function DiagnosticsSection() {
+  const [report, setReport] = useState<string>();
+  const [note, setNote] = useState('');
+  const area = useRef<HTMLTextAreaElement>(null);
+  // The button that was pressed is gone, and the facts are what it was pressed for.
+  useEffect(() => { if (report) area.current?.focus(); }, [report]);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(report!);
+      setNote(texts.copied);
+    } catch {
+      area.current?.select();
+      setNote(texts.notCopied);
+    }
+  }
+
   return (
     <Section id="diagnostics" title={texts.diagnostics}>
       <p>{texts.diagnosticsText}</p>
       <div className="controls">
         <a className="button" href="#device">{texts.checkDevice}</a>
+        {!report && <button type="button" onClick={() => void writeReport().then(setReport)}>{texts.showReport}</button>}
+        {report && <button type="button" className="primary" onClick={() => void copy()}>{texts.copy}</button>}
       </div>
+      <p role="status">{note}</p>
+      {/* Seen before it can be copied, so nobody passes on something they do not know. */}
+      {report && <textarea ref={area} className="settings-report" aria-label={texts.report} readOnly rows={report.split('\n').length + 4} value={report} />}
     </Section>
   );
 }

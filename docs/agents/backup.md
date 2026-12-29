@@ -53,6 +53,6 @@ The round trip test compares every record and the hash of every file, read witho
 
 - Without a save dialog (Firefox, Safari, phones) the browser collects the file and needs room for it once more. How large that may be is the browser's decision. A book deleted while the download is written breaks it.
 - The records are held in memory, on both ways. The limit is 256 MB.
-- The choice of light or dark, the names of files that wait to be added and the history of backups are not included.
+- The choice of light or dark, unsent feedback, the names of waiting files and the history of backups are not included.
 - No encryption.
 - Not measured with a library of many gigabytes, or on a phone.

@@ -1,2 +1,4 @@
+# The build id is a hash over the files, so they have the same line endings on every system.
+* text=auto eol=lf
 /apps/web/public/fixtures/*.pdf binary
 /apps/web/public/dictionary/** -text

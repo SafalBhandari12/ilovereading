@@ -2,7 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { getDocument } from 'pdfjs-dist/legacy/build/pdf.mjs';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
-import { afterAll, describe, expect, test, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, test, vi } from 'vitest';
 import { maxImagePixels } from '../pdf-assets.ts';
 import { extractSourcePage } from './extract-page.ts';
 import { loadReflowDocument } from './load-document.ts';
@@ -35,7 +35,7 @@ const expectations = readdirSync(directory)
   .filter((name) => name.endsWith('.json'))
   .map((name) => JSON.parse(readFileSync(new URL(name, directory), 'utf8')) as Expected);
 const signal = new AbortController().signal;
-// All fixtures load at once, one of them with a picture of 35 million pixels.
+// One of the fixtures has a picture of 35 million pixels.
 vi.setConfig({ testTimeout: 30_000 });
 /** In Node, PDF.js reads its own files from the disk. The build ships the same ones. */
 const pdfFiles = fileURLToPath(new URL('../../node_modules/pdfjs-dist/', import.meta.url)).replaceAll('\\', '/');
@@ -137,7 +137,9 @@ afterAll(() => {
 });
 
 describe.each(expectations.filter(({ error }) => !error))('$fixture', (expected) => {
-  const loaded = load(expected);
+  // One after another. All at once share one thread, and a picture then waits for the pages of all other files.
+  let loaded: ReturnType<typeof load>;
+  beforeAll(() => { loaded = load(expected); });
 
   test('matches the authored text, order, types and regions', async () => {
     const result = measure(expected, await loaded);

@@ -17,6 +17,21 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
+## M8 launch hardening
+
+The app was attacked, measured and checked before a release. See [Hardening](agents/hardening.md), [ADR 0018](adr/0018-feedback-and-analytics.md) and [Deployment](DEPLOYMENT.md).
+
+| Requirement | State |
+| --- | --- |
+| P03, P25 | A server that writes down every request saw none with anything about a book. Each request was for a file of the build. Feedback is written in the app and passed on by the reader. All tabs share one draft, and none replaces what it has not seen. There are no analytics, so there is no question about them |
+| P28 | Harmful and broken files are refused or shown as far as they go, and the page keeps answering |
+| P04 | Keyboard, zoom, system colours, less motion and the rules of axe are tested on every view |
+| P20, P24 | Targets are measured by a script. Release steps with the domain, headers and a comparison with a live site are ready. A clone on Windows and one with the line endings of Linux give the same build, byte for byte. Nothing has been published |
+
+Windows 10, Node 24.22.1, Chromium 161, 2026-12-29: `pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm check:assets` passed, `pnpm test` 1249 passed, `pnpm test:e2e` 554 passed in seven parts. A restart of the computer broke off one part and disturbed another, where two tests failed. Both tests now wait for what they need, and both parts passed when they ran again as a whole. This is with the repairs after the reviews. Two unit tests that could fail on a busy computer were repaired: the sample PDFs are opened one after another, and a test with a file of 30 MB has more time.
+
+Not proven: Safari, phones, screen readers, a private window of Safari, the behaviour of the real host. The target for page turns has to be measured on a computer with a graphics card.
+
 ## M7 offline and recovery
 
 The app says whether it works without a connection, updates only when asked, and can save and restore the whole library. See [Offline](agents/offline.md), [Backup](agents/backup.md), [ADR 0004](adr/0004-offline-lab-cache.md) and [ADR 0017](adr/0017-backup-format.md).
@@ -165,15 +180,15 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 | P14 | T08 | M1, M6 | Search in one book and in all books, offline English dictionary |
 | P15 | T10 | M5 | Reading time, pages and chapters read, days and sessions in Chromium |
 | P16, P22 | T11, T13 | M2, M7 | Quota, damage and fallback handling. Backup, merge, replacement, reminders, export of notes |
-| P03, P25 | T14 | M1, M8 | No outside requests observed in browser tests |
-| P04 | T13 | M0, M1, M8 | Three desktop browser engines. No real Safari or phone |
+| P03, P25 | T14 | M1, M8 | Every request of a day of reading recorded. Feedback without a server, no analytics |
+| P04 | T13 | M0, M1, M8 | Three desktop browser engines, axe, keyboard and zoom. No real Safari or phone |
 | P17, P26 | T07, T15 | M5, M6 | Library with covers or a list, landing page. English only |
-| P20, P24, P28 | T16 | M0, M1, M8 | Workspace, quality checks, first benchmarks, strict content policy tried |
+| P20, P24, P28 | T16 | M0, M1, M8 | Quality checks, strict content policy, hostile files, measured targets, release steps. Not published |
 | P27 | T17 | M1, M8 | Pending |
 
 ## Next work
 
 1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. Continue with M8, launch hardening.
+3. Continue with M9, the public beta, after the owner has decided.
 4. Measure engine version 12 on new documents, above all two-column papers and scans.

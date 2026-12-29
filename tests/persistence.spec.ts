@@ -725,7 +725,8 @@ for (const address of ['#library', '#reader/old-book']) {
     await tab.goto(`/app${address}`);
     await expect(tab.getByRole('alert')).toContainText('Another tab still uses an older version of this app. Close that tab to go on here.');
     await page.close();
-    if (address === '#library') await expect(bookCalled(tab, 'old')).toBeVisible();
+    // It looks once a second, and then changes the whole library to the new form.
+    if (address === '#library') await expect(bookCalled(tab, 'old')).toBeVisible({ timeout: 30_000 });
     else {
       await showBook(tab);
       await expect(stage(tab)).toContainText(smallText);

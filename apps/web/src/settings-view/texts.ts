@@ -45,6 +45,7 @@ export const texts = {
     'Your PDFs, their text, titles and covers',
     'Highlights, notes, bookmarks and corrections',
     'Your place in each book and your reading time',
+    'Feedback that you have written, until you delete it',
     'What you search for, which is never saved at all',
   ],
   privacyAsks: 'What the app asks its server for',
@@ -74,8 +75,13 @@ export const texts = {
   helpPage: 'Open the help page',
 
   diagnostics: 'Diagnostics',
-  diagnosticsText: 'If something does not work, see first whether this browser has everything that the app needs.',
+  diagnosticsText: 'If something does not work, these facts help to find out why. They say nothing about what you read: no titles, no text and no file names.',
   checkDevice: 'Check this browser',
+  showReport: 'Show the facts',
+  report: 'Facts about this app and browser',
+  copy: 'Copy',
+  copied: 'Copied. Nothing was sent anywhere.',
+  notCopied: 'The browser did not allow copying. Select the text and copy it yourself.',
 
   about: 'About and licences',
   aboutText: `${APP_NAME} is a reader for your own PDFs that works on your device.`,

@@ -30,7 +30,7 @@ The build writes the licence texts of react, react-dom, scheduler, hash-wasm, pd
 
 tesseract.js also names packages for Node.js and for installing it: is-url 1.2.4, node-fetch 2.7.0, whatwg-url 5.0.0 and opencollective-postinstall 2.0.3 (all MIT), tr46 0.0.3 (MIT) and webidl-conversions 3.0.1 (BSD-2-Clause). No trace of them was found in the build on 2026-12-27.
 
-Tools that build and test the app are not part of it. `lightningcss` is under MPL-2.0 and `minimatch` under BlueOak-1.0.0, the others under MIT, Apache-2.0, BSD or ISC.
+Tools that build and test the app are not part of it. `lightningcss` and `axe-core` are under MPL-2.0 and `minimatch` under BlueOak-1.0.0, the others under MIT, Apache-2.0, BSD or ISC.
 
 `page-flip` 2.0.7 (MIT) was tried for the page turn, rejected and removed, see [ADR 0007](adr/0007-pagination-and-page-turn.md). It is not a dependency and not in the build.
 

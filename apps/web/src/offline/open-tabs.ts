@@ -26,7 +26,7 @@ export const countTabs = async () => (await heldLocks()).filter((name) => name.s
  * itself with `data-unsaved`, because only it knows what is stored. Searches and page numbers are not kept by anybody.
  */
 const hasOpenText = () => document.querySelector('[data-unsaved="true"]') !== null
-  || [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea, input[type="password"]')].some(({ value }) => value.trim() !== '');
+  || [...document.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('textarea:not([readonly]), input[type="password"]')].some(({ value }) => value.trim() !== '');
 
 /** A PDF that is read without storing it. The book and its notes end with a reload, see ReaderPanel. */
 const hasTemporaryBook = () => 'temporaryBook' in document.documentElement.dataset;

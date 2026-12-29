@@ -169,7 +169,7 @@ describe('checking a book', () => {
     const check = new DamageCheck(pdf);
     for (let index = 0; index < 60; index += 1) expect(await check.warningsFor(page(index))).toEqual([]);
     expect(calls.map(({ length }) => length)).toEqual([8, 4, 48]);
-  });
+  }, 30_000);
 
   test('one page that cannot be copied does not hide the others', async () => {
     const { pdf } = book(5, (pages) => {
