@@ -22,6 +22,26 @@ describe('a column of pages', () => {
     expect(layout.boxOf(3)).toBeNull();
   });
 
+  it('leaves room under bars that lie over the pages, and starts and ends between them', () => {
+    const covered = { top: 150, bottom: 60 };
+    for (const layout of ['scroll', 'single'] as const) {
+      const plain = layOut(request({ layout, pageCount: 3, zoom: 'page' }));
+      const under = layOut(request({ layout, pageCount: 3, zoom: 'page', covered }));
+      expect(under.boxOf(0)).toEqual({ ...plain.boxOf(0)!, top: plain.boxOf(0)!.top + 150 });
+      expect(under.height).toBe(plain.height + 210);
+      expect(under.rest).toEqual({ from: 150, to: plain.rest.to + 150 });
+      const start = { pageIndex: 0, x: 0, y: 0, viewX: 0, viewY: edge };
+      expect(scrollFor(under, { ...start, isWithin: true })!.top).toBe(150);
+      // A reader may look at what lies under a bar.
+      expect(scrollFor(under, { ...start, viewY: edge + 150 })!.top).toBe(0);
+      expect(mainPage(under, 0, area)).toBe(0);
+    }
+    const column = layOut(request({ pageCount: 3, covered }));
+    const last = scrollFor(column, { pageIndex: 2, x: 0, y: 1, viewX: 0, viewY: edge, isWithin: true })!;
+    expect(last.top).toBe(column.rest.to);
+    expect(mainPage(column, last.top, area)).toBe(2);
+  });
+
   it('finds the pages of a part, without the gaps between them', () => {
     const layout = layOut(request());
     const box = layout.boxOf(500)!;

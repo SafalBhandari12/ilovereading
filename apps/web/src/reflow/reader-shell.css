@@ -397,6 +397,60 @@ html[data-reading] body {
   translate: 0 40%;
 }
 
+/*
+ * The original pages bring two bars and a row of their own. They stand in the rows of the reader here, so that
+ * none lies on another, and the pages go behind all of them.
+ */
+
+.reflow-reader[data-controls='auto'] :is(.reader-original, .original) {
+  display: contents;
+}
+
+.reflow-reader[data-controls='auto'] .original-body {
+  grid-area: 1 / 1 / -1 / auto;
+}
+
+.reflow-reader[data-controls='auto'] :is(.original-header, .original-message) {
+  grid-area: 4 / 1;
+  align-self: start;
+}
+
+.reflow-reader[data-controls='auto'] .original-message {
+  align-self: end;
+}
+
+.reflow-reader[data-controls='auto'] .original-bar {
+  grid-area: 5 / 1;
+}
+
+.reflow-reader[data-controls='auto'] :is(.reader-preparation, .original-header, .original-message, .original-bar),
+.reflow-reader[data-controls='auto'][data-mode='original'] > .reader-notices {
+  z-index: 6;
+  background: var(--surface-raised);
+  transition: opacity .2s, visibility .2s;
+}
+
+.reflow-reader[data-controls='auto'] .original-card {
+  z-index: 7;
+}
+
+/* A problem stays in sight. */
+.reflow-reader[data-bare] :is(.reader-preparation, .original-header, .original-bar),
+.reflow-reader[data-bare][data-mode='original'] .reader-notice:not([data-kind='problem']) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The row itself neither covers the page nor takes a tap. */
+.reflow-reader[data-bare][data-mode='original'] > .reader-notices {
+  background: none;
+  pointer-events: none;
+}
+
+.reflow-reader[data-bare][data-mode='original'] .reader-notice[data-kind='problem'] {
+  pointer-events: auto;
+}
+
 /* Side panel */
 
 .reader-panel {
@@ -1214,6 +1268,25 @@ button[aria-pressed='true'] > .reflow-swatch {
   }
 }
 
+/* Beside a panel one row has no room for the place and the slider. */
+@media (max-height: 30rem) and (min-width: 43.7rem) {
+  .reflow-reader[data-panel] .reflow-footer {
+    grid-template: 'back place next' auto 'back slider next' auto / auto minmax(0, 1fr) auto;
+  }
+}
+
+/* The bars of the original pages have as little room there as on a phone. */
+@media (min-width: 43.7rem) and (max-width: 52rem) {
+  .reflow-reader[data-panel] .original-zoom .original-tool {
+    display: none;
+  }
+
+  .reflow-reader[data-panel] .original-turn span {
+    position: absolute;
+    clip-path: inset(50%);
+  }
+}
+
 @media (pointer: coarse), (max-width: 40rem) {
   .reflow-reader :is(.reader-button, .reader-tool, .reader-turn, .reader-contents button) {
     min-inline-size: 2.75rem;
@@ -1248,6 +1321,7 @@ button[aria-pressed='true'] > .reflow-swatch {
 
 @media (prefers-reduced-motion: reduce) {
   .reflow-reader[data-controls='auto'] :is(.reader-bar, .reader-top, .reflow-footer, .reader-tools),
+  .reflow-reader[data-controls='auto'] :is(.reader-preparation, .original-header, .original-message, .original-bar),
   .reader-toggle input::before {
     transition: none;
   }

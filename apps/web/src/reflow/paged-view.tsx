@@ -13,6 +13,8 @@ export type TurnHandle = {
   turn: (direction: 1 | -1) => void;
   /** Puts a turning page back. Returns false when nothing was turning. */
   cancel: () => boolean;
+  /** Lands at once, because the reader goes somewhere else. A page that is still held does not count. */
+  finish: () => void;
   /** Whether there is a page that way. */
   canTurn: (direction: 1 | -1) => boolean;
   /** Meanwhile no page can be used. */
@@ -156,6 +158,8 @@ export function PagedView({ layout, spread, style, speed, onLand, onTurn, onRest
     }
     onTurn();
     if (style === 'none') {
+      // A turn can still be under way when the setting changes.
+      clear();
       keepFocus();
       onLand(landedSpread(result.turn));
       return;
@@ -177,8 +181,14 @@ export function PagedView({ layout, spread, style, speed, onLand, onTurn, onRest
     return true;
   }
 
+  function finish() {
+    if (!dragging.current) return land();
+    press.current = null;
+    clear();
+  }
+
   useImperativeHandle(ref, () => ({
-    turn: request, cancel, isTurning: () => active.current !== null,
+    turn: request, cancel, finish, isTurning: () => active.current !== null,
     canTurn: (direction) => requestTurn(spread, spreadCount, active.current, direction).type !== 'none',
   }));
   const isResting = turn === null;

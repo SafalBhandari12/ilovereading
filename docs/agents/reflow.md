@@ -49,6 +49,8 @@ All files are in `apps/web/src/reflow/`.
 - The functions of `useAnnotations` return the sentence to show when saving failed.
 - Nothing above or below the book may change its height while a text is shown, because every new height is a new layout. Notices over the text lie on its lower margin for that reason.
 - `settings` that move text belong in `layoutKey`. The others must not be there.
+- Whoever leads to another place, to the other view or away from the text ends the turn under way first, with `endTurn` of `use-reading-mode.ts`. `leave`, `goTo`, `goBack` and `showOriginal` do it. A turn that lands later would undo the jump.
+- A new bar needs its class in `barsOf` (`use-controls.ts`) and in the rules for `data-controls='auto'` and `data-bare`. Over the original pages all bars stand in the grid of the reader, and `data-controls` is `always` while a panel stands beside them or the page previews are open.
 - During a turn the box around a leaf is cut at the fold. Something new on a page has to be inside `.reflow-page`, or it is not folded.
 
 ### `BookText`
@@ -157,7 +159,7 @@ Text contrast is at least 11:1 on every paper, secondary text at least 5.8:1, an
 ```sh
 pnpm exec vitest run apps/web/src/reflow
 READER_OUT_DIR=dist-reflow pnpm build
-READER_OUT_DIR=dist-reflow E2E_PORT=4175 pnpm test:e2e tests/reflow.spec.ts tests/reader-shell.spec.ts tests/reader-settings.spec.ts tests/reader-turn.spec.ts tests/reflow-notices.spec.ts tests/verse-and-notes.spec.ts tests/reading-parts.spec.ts tests/persistence.spec.ts
+READER_OUT_DIR=dist-reflow E2E_PORT=4175 pnpm test:e2e tests/reflow.spec.ts tests/reader-shell.spec.ts tests/reader-settings.spec.ts tests/reader-turn.spec.ts tests/reader-jumps.spec.ts tests/reader-views.spec.ts tests/reflow-notices.spec.ts tests/verse-and-notes.spec.ts tests/reading-parts.spec.ts tests/persistence.spec.ts
 ```
 
 The tests use `scripts/serve.mjs`, which sends the headers of the real host. Run browser suites one at a time, because load alone can make them time out.

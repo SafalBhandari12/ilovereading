@@ -50,6 +50,10 @@ export type OriginalViewProps = {
   onSelectionEnd?: (() => void) | undefined;
   /** A highlight was clicked, tapped or opened with the keyboard. */
   onHighlight?: ((id: string, rect: DOMRect, byKeyboard: boolean) => void) | undefined;
+  /** A tap or click on the pages that did nothing else. */
+  onTap?: (() => void) | undefined;
+  /** The page previews were opened or closed. */
+  onPreviews?: ((isOpen: boolean) => void) | undefined;
   /** What the view starts with. Later changes of this prop are ignored. */
   settings?: OriginalSettings | undefined;
   onSettings?: ((settings: OriginalSettings) => void) | undefined;

@@ -3,7 +3,7 @@ import type { RefObject } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { displayBox } from '../reflow/source-geometry';
 import { anchorAt, clampZoom, edge, layOut, mainPage, pagesBeside, pixelsPerPoint, rotationOf, scrollFor, shownSize } from './layout';
-import type { Anchor, Area, ViewLayout, ViewZoom } from './layout';
+import type { Anchor, Area, Covered, ViewLayout, ViewZoom } from './layout';
 import { usePageSizes } from './page-sizes';
 import type { OriginalLayout, OriginalPlace } from './types';
 
@@ -22,28 +22,49 @@ const prefersStillness = () => window.matchMedia('(prefers-reduced-motion: reduc
 
 const sameList = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((value, index) => value === b[index]);
 
+/** Bars that stand beside the pages cover nothing. The offsets do not change while a bar moves out of sight. */
+function coveredOf(scroller: HTMLElement): Covered {
+  const body = scroller.closest<HTMLElement>('.original-body');
+  const view = scroller.closest('.original');
+  const [header, bar] = [view?.querySelector<HTMLElement>('.original-header'), view?.querySelector<HTMLElement>('.original-bar')];
+  if (!body || !header || !bar) return { top: 0, bottom: 0 };
+  // Offsets are rounded, so bars beside the pages can seem to reach over them by a pixel.
+  const over = (pixels: number) => (pixels > 1 ? pixels : 0);
+  return {
+    top: over(header.offsetTop + header.offsetHeight - body.offsetTop),
+    bottom: over(body.offsetTop + body.offsetHeight - bar.offsetTop),
+  };
+}
+
 /** Size of the scrolling area. While the view is hidden the last one stays, so nothing is laid out for nothing. */
 function useArea(scroller: RefObject<HTMLElement | null>, onShown: () => void) {
-  const [area, setArea] = useState<Area | null>(null);
+  const [area, setArea] = useState<(Area & { covered: Covered }) | null>(null);
+  const wasHidden = useRef(false);
+  const read = useCallback(() => {
+    const element = scroller.current;
+    if (!element) return;
+    const { clientWidth: width, clientHeight: height } = element;
+    if (width === 0 || height === 0) {
+      wasHidden.current = true;
+      return;
+    }
+    const covered = coveredOf(element);
+    setArea((previous) => (
+      previous?.width === width && previous.height === height && previous.covered.top === covered.top && previous.covered.bottom === covered.bottom
+        ? previous : { width, height, covered }
+    ));
+    if (wasHidden.current) onShown();
+    wasHidden.current = false;
+  }, [scroller, onShown]);
   useLayoutEffect(() => {
     const element = scroller.current;
     if (!element) return;
-    let wasHidden = false;
-    const read = () => {
-      const { clientWidth: width, clientHeight: height } = element;
-      if (width === 0 || height === 0) {
-        wasHidden = true;
-        return;
-      }
-      setArea((previous) => (previous?.width === width && previous.height === height ? previous : { width, height }));
-      if (wasHidden) onShown();
-      wasHidden = false;
-    };
-    read();
     const observer = new ResizeObserver(read);
     observer.observe(element);
     return () => observer.disconnect();
-  }, [scroller, onShown]);
+  }, [scroller, read]);
+  // A notice that comes or goes moves the bars without a change of the area.
+  useLayoutEffect(read);
   return area;
 }
 
@@ -87,7 +108,7 @@ export function useViewport({ pdf, scroller, start, initial, onCurrent }: {
   // The paged layouts depend on the page, the column does not.
   const shownPage = view.layout === 'scroll' ? 0 : current;
   const layout = useMemo<ViewLayout | null>(() => (sizes && area ? layOut({
-    pageCount, area, zoom: view.zoom, turns: view.turns, layout: view.layout, pageIndex: shownPage,
+    pageCount, area, covered: area.covered, zoom: view.zoom, turns: view.turns, layout: view.layout, pageIndex: shownPage,
     sizeOf: (pageIndex) => sizes.known.get(pageIndex) ?? sizes.usual,
   }) : null), [sizes, area, pageCount, view, shownPage]);
 
@@ -140,7 +161,7 @@ export function useViewport({ pdf, scroller, start, initial, onCurrent }: {
 
   useLayoutEffect(() => {
     if (!layout || !area) return;
-    anchor.current ??= { pageIndex: currentPage.current, x: 0.5, y: 0, viewX: area.width / 2, viewY: edge };
+    anchor.current ??= { pageIndex: currentPage.current, x: 0.5, y: 0, viewX: area.width / 2, viewY: edge, isWithin: true };
     const target = scrollFor(layout, anchor.current);
     const isSmooth = wantsSmooth.current && Math.abs((scroller.current?.scrollTop ?? 0) - (target?.top ?? 0)) < area.height * nearScreens;
     wantsSmooth.current = false;
@@ -202,11 +223,11 @@ export function useViewport({ pdf, scroller, start, initial, onCurrent }: {
     stopMoving();
     waiting.current = box && !area ? { place: { pageIndex, box }, align } : null;
     const width = area?.width ?? 0;
-    const target: Anchor = { pageIndex, x: anchor.current?.x ?? 0.5, y: 0, viewX: anchor.current?.viewX ?? width / 2, viewY: edge };
+    const target: Anchor = { pageIndex, x: anchor.current?.x ?? 0.5, y: 0, viewX: anchor.current?.viewX ?? width / 2, viewY: edge, isWithin: true };
     if (box && area) {
       const [xMin, yMin, xMax, yMax] = displayBox(box, rotationOf(sizes?.known.get(pageIndex) ?? { width: 1, height: 1, rotation: 0 }, view.turns));
       target.y = align === 'top' ? yMin : (yMin + yMax) / 2;
-      if (align === 'middle') Object.assign(target, { x: (xMin + xMax) / 2, viewX: width / 2, viewY: area.height / 3 });
+      if (align === 'middle') Object.assign(target, { x: (xMin + xMax) / 2, viewX: width / 2, viewY: area.height / 3, isWithin: false });
     }
     anchor.current = target;
     wantsSmooth.current = isSmooth && view.layout === 'scroll' && !prefersStillness();

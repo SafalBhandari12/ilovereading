@@ -414,6 +414,46 @@ test('a long book opens again from its built text, which is deleted with it', as
   expect(await builtTexts(page)).toEqual([]);
 });
 
+test('a kept copy of the text that is damaged is built again', async ({ page }) => {
+  test.setTimeout(90_000);
+  type Copy = Asset & { bytes: ArrayBuffer };
+  const size = async () => (await page.evaluate(async () => {
+    const open = indexedDB.open('reader-library');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const request = open.result.transaction('assets').objectStore('assets').getAll();
+    await new Promise((resolve) => { request.onsuccess = resolve; });
+    open.result.close();
+    return (request.result as { bytes: ArrayBuffer }[]).map(({ bytes }) => bytes.byteLength);
+  }))[0];
+  await openEmptyReader(page);
+  await page.getByLabel('Open a PDF').setInputFiles(longBook(45, () => false));
+  await expect(pageStatus(page)).toBeVisible({ timeout: 40_000 });
+  await expect.poll(size, { timeout: 30_000 }).toBeGreaterThan(1000);
+  const whole = await size();
+  // Half of it, and something that is whole but no text.
+  for (const damage of ['cut', 'empty'] as const) {
+    await page.goto(quiet);
+    await page.evaluate(async (damage) => {
+      const open = indexedDB.open('reader-library');
+      await new Promise((resolve) => { open.onsuccess = resolve; });
+      const transaction = open.result.transaction('assets', 'readwrite');
+      const store = transaction.objectStore('assets');
+      const request = store.getAll();
+      request.onsuccess = () => {
+        const [copy] = request.result as Copy[];
+        store.put({ ...copy, bytes: damage === 'cut' ? copy!.bytes.slice(0, 1000) : new TextEncoder().encode('{}').buffer });
+      };
+      await new Promise((resolve) => { transaction.oncomplete = resolve; });
+      open.result.close();
+    }, damage);
+    await page.goto('/app#reader');
+    await bookNamed(page, 'long.pdf').getByRole('button', { name: 'Open' }).click();
+    await showBook(page);
+    await expect(shownPages(page).first()).toContainText('Page 1 part 1');
+    await expect.poll(size, { timeout: 30_000 }).toBe(whole);
+  }
+});
+
 test.describe('another tab has read the pages again', () => {
   test.use({ viewport: { width: 1280, height: 800 } });
 

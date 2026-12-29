@@ -17,9 +17,19 @@ const builder = import.meta.env.PROD ? self.location.pathname : null;
 /** Shorter books are built faster than anyone notices. */
 const minSavedPages = 40;
 
+/** Null for a copy that is damaged. It is only a copy, so the text is built again. */
+function unpackCopy(content: string): BuiltText | null {
+  try {
+    return unpackText(content);
+  } catch {
+    return null;
+  }
+}
+
 async function buildStored(bookId: string, part: TextPart | null): Promise<{ built: BuiltText | null; save?: () => Promise<void> }> {
   const saved = builder && !part ? await readBuiltText(bookId, builder) : null;
-  if (saved?.content) return { built: unpackText(saved.content) };
+  const copy = saved?.content ? unpackCopy(saved.content) : null;
+  if (copy) return { built: copy };
   const stored = await getPages(bookId, part?.pagesRead);
   const built = buildText({ pages: stored.map(({ page }) => page), outline: stored[0]?.outline, pageCount: part?.pageCount });
   if (!built || !builder || !saved || stored.length < minSavedPages) return { built };
