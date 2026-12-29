@@ -12,7 +12,7 @@
 | `apps/web/src/app-name.ts` | The name of the app. Only the title in `index.html` repeats it |
 | `apps/web/src/theme.ts`, `route.ts`, `style.css` | Light and dark, addresses, design tokens and common controls |
 | `apps/web/src/library/` | The list, adding, details, collections and tags, work on closed books |
-| `apps/web/src/storage/` | `details.ts`, `collections.ts`, `library-list.ts`, `attempts.ts`, `text-quality.ts`, `storage-use.tsx` |
+| `apps/web/src/storage/` | `details.ts`, `collections.ts`, `library-list.ts`, `attempts.ts`, `export-original.ts`, `text-quality.ts`, `storage-use.tsx` |
 
 ## Use it
 
@@ -24,7 +24,7 @@
 - `PreparationSetting` is the switch for the background work, used in the library and in the settings. It shows a choice at once, and takes it back with a message when it cannot be stored.
 - `addFiles(files)` adds PDFs from anywhere. `useImportQueue()` gives the state of each file.
 - The library is the only place where books are added and listed. `#reader` without a book leads here. What the last visit left unfinished is said once by `recovery-notice.tsx`.
-- The names of files that wait to be added are kept in the store `drafts` until their turn is over (`storage/waiting-files.ts`). When the tab is closed before, the next start says once which files are missing (`missed-notice.tsx`). The names are private: they are in no address, log or message, and they go when the database is deleted.
+- The names of files that wait to be added are kept in the store `drafts` until their turn is over (`storage/waiting-files.ts`). When the tab is closed before, the next start says once which files are missing (`missed-notice.tsx`). The names are private: they are in no address, log, message or backup, and they go when the library is replaced or its database is deleted.
 - `useBackground()` says which text is prepared, by any tab, and whether the work waits. `prepareNow(id)` asks for one book, and works from every tab.
 - `holdShared(readingLock)` and `holdShared(addingLock)` in `storage/locks.ts` make the background work of all tabs wait until the returned function is called.
 - `list-place.ts` brings somebody back to the book in the list. Call `leaveDeleted(id)` before leaving the details of a deleted book.

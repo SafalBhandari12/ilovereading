@@ -368,7 +368,7 @@ test('forgets what it found out about a damaged copy once that is repaired', asy
   await expect(bookCalled(page, 'single-column')).toContainText('Cannot be opened');
   await openDetails(page, 'single-column');
   await expect(fileSection(page)).toContainText('single-column.pdf is damaged or not a real PDF. Add another copy, or delete it.');
-  await expect(fileSection(page).getByRole('button')).toHaveText(['Add the original again', 'Check the file']);
+  await expect(fileSection(page).getByRole('button')).toHaveText(['Add the original again', 'Check the file', 'Save a copy of the PDF']);
   await page.getByRole('main').getByRole('link', { name: 'Library' }).click();
   await addAgain(page);
   await waitForDetails(page);

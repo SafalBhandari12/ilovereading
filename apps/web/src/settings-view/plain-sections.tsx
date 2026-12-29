@@ -1,5 +1,6 @@
 import { OnlineLookupSetting } from '../dictionary/pack-list';
 import { packs } from '../dictionary/packs';
+import { thisVersion } from '../offline/this-version';
 import { TourButton } from '../onboarding/tour-button';
 import { Section } from './section';
 import { texts } from './texts';
@@ -70,6 +71,7 @@ export function AboutSection() {
   return (
     <Section id="about" title={texts.about}>
       <p>{texts.aboutText}</p>
+      <p className="settings-muted">{thisVersion ? texts.version(thisVersion.build) : texts.development}</p>
       <p>{texts.licencesText}</p>
       <ul>
         <li><a href="/licenses/THIRD-PARTY.txt">{texts.licences.app}</a></li>

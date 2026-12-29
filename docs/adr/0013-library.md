@@ -10,7 +10,7 @@
 
 **An open book stays mounted** behind the other views, so it keeps its place without opening again. It is closed when the reader goes back to the library, which frees the PDF and the text. Every other view is unmounted when it is left, and its code is loaded when it is first used. Each view has its own error boundary.
 
-**Theme.** The choice is in `localStorage`, not in IndexedDB, because it has to be known before the first paint. It is not part of the library.
+**Theme.** The choice is in `localStorage`, not in IndexedDB, because it has to be known before the first paint. It is not part of the library, and a backup leaves it out.
 
 **The menu** is a sidebar on wide screens, a narrow bar beside the page on tablets and a bar at the bottom on phones. Inspect and Device are tools. They keep their addresses and are not in the menu.
 

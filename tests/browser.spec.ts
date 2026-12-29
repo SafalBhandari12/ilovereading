@@ -126,6 +126,30 @@ test('the menu leads to every view and says where one is', async ({ page }) => {
   await expect(page).toHaveTitle('Dictionary – Offline Reader');
 });
 
+test('the state of the offline files is at the end of the menu, on every view', async ({ page }) => {
+  const chip = page.getByRole('banner').getByRole('link', { name: 'Save for offline use' });
+  for (const [width, height] of [[1440, 900], [768, 1024]] as const) {
+    await page.setViewportSize({ width, height });
+    for (const view of ['library', 'notes', 'dictionary', 'device']) {
+      await page.goto(`/app#${view}`);
+      await expect(chip).toBeVisible();
+      const [box, last] = [(await chip.boundingBox())!, (await page.getByRole('navigation', { name: 'Main' }).getByRole('link').last().boundingBox())!];
+      expect(box.y).toBeGreaterThan(last.y + last.height);
+      expect(height - box.y - box.height).toBeLessThan(40);
+    }
+  }
+  await chip.click();
+  await expect(page.getByRole('heading', { name: 'Offline use', level: 2 })).toBeFocused();
+  // A window that is too low for the menu can be scrolled to its end.
+  await page.setViewportSize({ width: 900, height: 280 });
+  await chip.focus();
+  await expect(chip).toBeInViewport({ ratio: 1 });
+  // The bar of a phone has no room for it.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('banner').getByRole('link', { name: 'Library' })).toBeVisible();
+  await expect(chip).toBeHidden();
+});
+
 test('the first link leads past the menu', async ({ page }) => {
   await page.goto('/app');
   await expect(page.getByRole('heading', { name: 'Library', level: 2, exact: true })).toBeVisible();
@@ -238,9 +262,9 @@ test('a book read by scrolling keeps its place too', async ({ page }) => {
   await expect.poll(place).toEqual(before);
 });
 
-test('the icons that the app names exist', async ({ page, request }) => {
+test('the icons and the manifest that the app names exist', async ({ page, request }) => {
   await page.goto('/app');
-  const links = await page.locator('link:is([rel="icon"], [rel="apple-touch-icon"])').evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
-  expect(links).toHaveLength(2);
+  const links = await page.locator('link:is([rel="icon"], [rel="apple-touch-icon"], [rel="manifest"])').evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
+  expect(links).toHaveLength(3);
   for (const link of links) expect((await request.get(link)).status(), link).toBe(200);
 });

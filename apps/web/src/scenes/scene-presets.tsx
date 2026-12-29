@@ -57,7 +57,7 @@ export function ScenePresets({ state, onChange }: { state: SceneState; onChange:
 
   return (
     <div className="scene-presets">
-      <form onSubmit={save}>
+      <form data-unsaved={name.trim() !== ''} onSubmit={save}>
         <label>
           Name for the current mix
           <input ref={field} type="text" value={name} maxLength={maxNameLength} autoComplete="off" onChange={(event) => setName(event.currentTarget.value)} />
@@ -70,7 +70,7 @@ export function ScenePresets({ state, onChange }: { state: SceneState; onChange:
           <li key={preset.id}>
             {renaming?.id === preset.id ? (
               <form
-                onSubmit={rename}
+                data-unsaved={renaming.name !== preset.name} onSubmit={rename}
                 onKeyDown={(event) => {
                   if (event.key !== 'Escape') return;
                   // Escape leaves the field and not the whole panel.

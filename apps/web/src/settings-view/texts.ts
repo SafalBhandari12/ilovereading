@@ -18,8 +18,6 @@ export const texts = {
   libraryHint: 'Titles, covers, collections and tags are changed in the library itself.',
   toLibrary: 'Open the library',
 
-  offline: 'Offline use',
-
   packs: 'Dictionary and text recognition',
   packsHint: 'Languages that work without a connection once they are saved.',
 
@@ -31,7 +29,7 @@ export const texts = {
   storageRest: 'Everything else',
   storageRestHint: 'Files for offline use, prepared text, the search index, covers and notes.',
   keptYes: 'The browser keeps your books when the device runs low on space. Clearing the site data still removes them.',
-  keptNo: 'The browser may remove your books when the device runs low on space. Keep your PDFs.',
+  keptNo: 'The browser may remove your books when the device runs low on space. Keep your PDFs and make a backup.',
   askToKeep: 'Ask the browser to keep them',
   keptRefused: 'The browser did not agree. Some browsers only allow this for installed or often used sites.',
   index: 'Search index',
@@ -81,6 +79,8 @@ export const texts = {
 
   about: 'About and licences',
   aboutText: `${APP_NAME} is a reader for your own PDFs that works on your device.`,
+  version: (build: string) => `Version ${build}`,
+  development: 'Development version',
   licencesText: 'The app is built with open-source software. These are its licences:',
   licences: {
     app: 'Libraries and fonts',

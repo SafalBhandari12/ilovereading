@@ -21,7 +21,7 @@ const steps: readonly { text: { title: string; text: string[] }; link?: { href: 
   { text: texts.looks, Demo: LooksDemo },
   { text: texts.marks, Demo: MarksDemo },
   { text: texts.search, Demo: SearchDemo },
-  { text: texts.progress, Demo: ProgressDemo },
+  { text: texts.progress, Demo: ProgressDemo, link: { href: '#settings/backup', label: texts.progress.backup } },
 ];
 
 export default function Tour({ firstStep, onClose }: { firstStep: number; onClose: () => void }) {

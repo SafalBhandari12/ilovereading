@@ -6,7 +6,7 @@ import { StorageError, toStorageError } from './errors';
 import { result } from './idb';
 import { libraryDatabase, writeLibrary } from './library-db';
 import type { StoredBook } from './library-db';
-import type { BookDetails, StoredAsset } from './library-records';
+import type { BookDetails, OwnField, StoredAsset } from './library-records';
 import { newId } from './logical-id';
 
 /** What the reader can change about a book. Collections and tags have their own functions, see collections.ts. */
@@ -58,12 +58,19 @@ export async function updateDetails(
   return changed;
 }
 
+/** Marks fields as the reader's own choice. What the app finds or notes by itself must not come here. */
+const chosenNow = ({ changedAt }: BookDetails, fields: readonly OwnField[]): Pick<BookDetails, 'changedAt'> => (
+  fields.length === 0 ? {} : { changedAt: { ...changedAt, ...Object.fromEntries(fields.map((field) => [field, Date.now()])) } }
+);
+
 /** An empty title or author goes back to the one that was found in the file. */
 export async function changeDetails(bookId: string, change: DetailsChange): Promise<BookDetails> {
   const clean = { ...change };
   if (clean.title !== undefined) clean.title = cleanLine(clean.title);
   if (clean.author !== undefined) clean.author = cleanLine(clean.author);
-  const details = await writeLibrary(['books', 'details'], (transaction) => updateDetails(transaction, bookId, () => clean));
+  const details = await writeLibrary(['books', 'details'], (transaction) => updateDetails(transaction, bookId, (before) => (
+    { ...clean, ...chosenNow(before, (Object.keys(clean) as (keyof DetailsChange)[]).filter((field) => clean[field] !== before[field])) }
+  )));
   announce({ kind: 'details' });
   return details;
 }
@@ -89,7 +96,7 @@ function putCover(transaction: IDBTransaction, bookId: string, { coverId }: Book
 export async function setOwnCover(bookId: string, blob: Blob | null): Promise<void> {
   const cover = blob && await bytesOf(blob);
   await writeLibrary(['books', 'details', 'assets'], (transaction) => updateDetails(transaction, bookId, (details) => (
-    { coverId: putCover(transaction, bookId, details, cover), isOwnCover: true }
+    { coverId: putCover(transaction, bookId, details, cover), isOwnCover: true, ...chosenNow(details, ['cover']) }
   )));
   announce({ kind: 'details' });
 }
@@ -97,7 +104,7 @@ export async function setOwnCover(bookId: string, blob: Blob | null): Promise<vo
 /** Goes back to the first page of the PDF, which is drawn again in the background. */
 export async function forgetOwnCover(bookId: string): Promise<void> {
   await writeLibrary(['books', 'details', 'assets'], (transaction) => updateDetails(transaction, bookId, (details) => (
-    { coverId: putCover(transaction, bookId, details, null), isOwnCover: false, foundIn: null }
+    { coverId: putCover(transaction, bookId, details, null), isOwnCover: false, foundIn: null, ...chosenNow(details, ['cover']) }
   )));
   announce({ kind: 'details' });
 }

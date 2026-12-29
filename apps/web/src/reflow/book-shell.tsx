@@ -302,7 +302,7 @@ export function BookShell({
       {panel && isPanelOffered && (
         <PanelFrame key={panel.name} name={panel.name} title={panelTitle(panel)} onClose={closePanel}>
           <PanelBody
-            open={panel} file={file} text={text} document={document_} isWaiting={text === null && preparation.phase !== 'failed'}
+            open={panel} file={file} title={title} text={text} document={document_} isWaiting={text === null && preparation.phase !== 'failed'}
             chapters={chapters} entries={entries} currentChapterId={currentChapter?.id ?? null} onChapter={goToChapter} onGoTo={goTo}
             annotations={annotations} placed={placed} advice={view.latestAdvice} strict={strict} corrections={corrections} notes={notes} progress={strip}
             settings={control} prefersReducedMotion={prefersReducedMotion} hasForcedColors={hasForcedColors}

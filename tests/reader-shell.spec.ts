@@ -571,7 +571,9 @@ test('the notes of a book that is not stored say that they end with the tab', as
   await closePanel(panel);
   await page.getByRole('button', { name: 'Bookmark this place' }).click();
   await openPanel(page, 'Notes');
-  await expect(panel.getByText(lost)).toHaveText(lost);
+  await expect(panel.getByText(lost)).toHaveText(`${lost} Export it to keep it.`);
+  await panel.getByText('Export', { exact: true }).click();
+  await expect(panel.getByRole('button', { name: /Markdown/ })).toBeVisible();
 });
 
 test('what is typed in a book that is not stored is there again after its panel was closed', async ({ page }) => {

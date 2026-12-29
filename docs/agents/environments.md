@@ -45,7 +45,7 @@ type SceneFileStore = {
 };
 ```
 
-Ids are random UUIDs made by the module. A `put` that fails with `QuotaExceededError` is reported as missing space. `scene.files` lists every id in use, so a stored id that is not in this list can be deleted. Keep `blob.type`.
+Ids are random UUIDs made by the module. A `put` that fails with `QuotaExceededError` is reported as missing space. `scene.files` lists every id in use, so a stored id that is not in this list can be deleted. Keep `blob.type`. A backup needs the state and the files behind `scene.files`.
 
 ### Content Security Policy
 

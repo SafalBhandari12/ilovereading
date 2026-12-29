@@ -114,10 +114,11 @@ export const texts = {
     title: 'Come back to your place',
     text: [
       'Each book opens where you stopped. Statistics show your reading time, and only you see them.',
-      'Browsers can delete what a site has stored. Keep your PDFs, so that you can add them again.',
+      'Browsers can delete what a site has stored. A backup file keeps your books, notes and progress safe.',
     ],
     place: 'Place in the book',
     page: (page: number, count: number) => `Page ${page} of ${count}`,
     read: (share: number) => `${share}% read`,
+    backup: 'Make a backup',
   },
 };

@@ -8,7 +8,7 @@ test('has one address for each section and brings it into view', async ({ page }
   await expect(page.getByRole('heading', { name: 'Privacy', level: 2 })).toBeFocused();
   await expect(page.getByRole('heading', { name: 'Privacy', level: 2 })).toBeInViewport();
   const links = page.getByRole('navigation', { name: 'Sections' }).getByRole('link');
-  await expect(links).toHaveCount(11);
+  await expect(links).toHaveCount(12);
   for (const link of await links.all()) {
     const id = (await link.getAttribute('href'))!.replace('#settings/', '');
     await expect(page.locator(`section#${id}`).getByRole('heading', { level: 2 })).toHaveText((await link.textContent())!);

@@ -17,6 +17,21 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
+## M7 offline and recovery
+
+The app says whether it works without a connection, updates only when asked, and can save and restore the whole library. See [Offline](agents/offline.md), [Backup](agents/backup.md), [ADR 0004](adr/0004-offline-lab-cache.md) and [ADR 0017](adr/0017-backup-format.md).
+
+| Requirement | State |
+| --- | --- |
+| P05 | Saving for offline use shows its size and progress, can be stopped and goes on. Every file is checked by its hash and repaired. The app can be installed |
+| P23 | A new version is loaded beside the old one and starts when the reader says so. An interrupted update continues. A restart waits for running work, and a tab with something typed and not saved, or with a book that is not stored, keeps its version |
+| P16 | One ZIP file with books, notes, reading time, settings and own files. A restore reads all of it first, shows what will happen, and then merges or replaces in one step. Only what the reader changed counts as a change. When the library is another one than the reader confirmed, the restore stops. Notes can be saved as Markdown or JSON. A reminder can be set |
+| P22 | An original can be saved out of the library again |
+
+Windows 10, Node 24.22.1, Chromium 161, 2026-12-29: `pnpm lint`, `pnpm typecheck`, `pnpm build` and `pnpm check:assets` passed, `pnpm test` 1242 passed, `pnpm test:e2e` 489 passed in six parts. This is with the repairs after the first review and one that the author found later.
+
+Not proven: Firefox and WebKit with the whole suite, Safari, phones, a library of many gigabytes. `tests/offline-worker.spec.ts` runs the worker in three engines.
+
 ## M6 search, packs and experience
 
 Words are found in one book and in all of them, and the reader gets scenes, a tour and a landing page. See [Search](agents/search.md), [Dictionary](agents/dictionary.md), [Environments](agents/environments.md), [Tour, settings and landing page](agents/onboarding-and-landing.md), [ADR 0014](adr/0014-environments.md) and [ADR 0016](adr/0016-search-index.md).
@@ -143,13 +158,13 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 | --- | --- | --- | --- |
 | P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import of many files, duplicates, cancel, recovery, 250 MB and 1,000 pages, library with details, collections, tags and filters |
 | P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view with highlights, coverage ledger, verse, footnotes, chapters. Two blind reviews on new documents |
-| P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. Tour |
+| P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Guided offline setup, repair, install, updates that wait for consent, interrupted updates. Tour |
 | P08, P10 | T04, T06 | M1, M2, M5 | Highlights, notes, bookmarks and corrections, anchored to the original page and the quoted words |
 | P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, folding pages, settings for all books or one, bars and panels |
 | P13 | T09 | M6 | Four scenes, own files and presets in Chromium |
 | P14 | T08 | M1, M6 | Search in one book and in all books, offline English dictionary |
 | P15 | T10 | M5 | Reading time, pages and chapters read, days and sessions in Chromium |
-| P16, P22 | T11, T13 | M2, M7 | Quota, damage and fallback handling. No backup |
+| P16, P22 | T11, T13 | M2, M7 | Quota, damage and fallback handling. Backup, merge, replacement, reminders, export of notes |
 | P03, P25 | T14 | M1, M8 | No outside requests observed in browser tests |
 | P04 | T13 | M0, M1, M8 | Three desktop browser engines. No real Safari or phone |
 | P17, P26 | T07, T15 | M5, M6 | Library with covers or a list, landing page. English only |
@@ -160,5 +175,5 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. Continue with M7, offline use and recovery.
+3. Continue with M8, launch hardening.
 4. Measure engine version 12 on new documents, above all two-column papers and scans.

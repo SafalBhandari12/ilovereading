@@ -2,8 +2,9 @@ import { lazy, Suspense, useRef } from 'react';
 import type { ReactNode } from 'react';
 import PackList from '../dictionary/pack-list';
 import { PreparationSetting } from '../library/preparation-setting';
-import { OfflineSetup } from '../offline-setup';
 import { ErrorBoundary } from '../shell/error-boundary';
+import { texts as backupTexts } from '../backup/texts';
+import { texts as offlineTexts } from '../offline/texts';
 import { AppearanceSection } from './appearance-section';
 import { AboutSection, AccessibilitySection, DiagnosticsSection, HelpSection, PrivacySection } from './plain-sections';
 import { Section } from './section';
@@ -13,6 +14,8 @@ import { useAnchor } from './use-anchor';
 import '../library/library.css';
 import './settings.css';
 
+const OfflineSection = lazy(() => import('../offline/offline-section'));
+const BackupSection = lazy(() => import('../backup/backup-section'));
 const ReadingDefaults = lazy(() => import('./reading-defaults'));
 
 /** In the order of the page. The ids are addresses that other parts of the app link to. */
@@ -23,8 +26,9 @@ const sections: readonly { id: string; title: string; content: ReactNode }[] = [
     id: 'library', title: texts.library,
     content: <Section id="library" title={texts.library}><PreparationSetting /><p>{texts.libraryHint} <a href="#library">{texts.toLibrary}</a></p></Section>,
   },
-  { id: 'offline', title: texts.offline, content: <OfflineSetup /> },
+  { id: 'offline', title: offlineTexts.title, content: <OfflineSection /> },
   { id: 'packs', title: texts.packs, content: <Section id="packs" title={texts.packs}><p>{texts.packsHint}</p><PackList /></Section> },
+  { id: 'backup', title: backupTexts.title, content: <BackupSection /> },
   { id: 'storage', title: texts.storage, content: <StorageSection /> },
   { id: 'privacy', title: texts.privacy, content: <PrivacySection /> },
   { id: 'accessibility', title: texts.accessibility, content: <AccessibilitySection /> },

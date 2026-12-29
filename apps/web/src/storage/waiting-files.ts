@@ -7,12 +7,12 @@ import { newId } from './logical-id';
 
 /*
  * The names of files that wait to be added, so that the next start can say which ones were left out when the
- * tab was closed. They are private: they are in the `drafts` and go with the library.
+ * tab was closed. They are private: they are in the `drafts`, which no backup reads, and go with the library.
  */
 
 const prefix = 'waiting:';
 /** All lists of names in the `drafts`. */
-const waitingFiles = () => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
+export const waitingFiles = () => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
 const lockOf = (id: string) => `reader-${id}`;
 
 /** Runs while the names are remembered. `remember` takes all names that are not finished yet. */

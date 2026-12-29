@@ -1,4 +1,5 @@
 import { lazy, Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { BackupReminder } from '../backup/backup-reminder';
 import { readOnce } from '../go-to';
 import { detailsOf } from '../route';
 import { ErrorBoundary } from '../shell/error-boundary';
@@ -81,6 +82,7 @@ export default function LibraryView() {
         <RecoveryNotice recovery={storage.recovery} onDismiss={() => { isRecoveryRead = true; setIsRead(true); keepFocus(); }} />
       )}
       {storage.state === 'ready' && <MissedNotice recovery={storage.recovery} onDone={keepFocus} />}
+      {library.state === 'ready' && library.books.length > 0 && <BackupReminder />}
       {/* Outside of what changes with the first book, because an open tour is part of it. */}
       <Suspense fallback={null}><TourInvite /></Suspense>
       <ImportPanel />

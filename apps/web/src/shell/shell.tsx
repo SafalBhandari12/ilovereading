@@ -3,6 +3,7 @@ import type { ComponentType } from 'react';
 import { APP_NAME } from '../app-name';
 import { useImportQueue } from '../library/import-queue';
 import { NoticeBar } from '../library/notice';
+import { OfflineChip } from '../offline/offline-chip';
 import { OfflineSetup } from '../offline-setup';
 import { viewOf } from '../route';
 import { ErrorBoundary } from './error-boundary';
@@ -110,6 +111,7 @@ export function Shell() {
       <header className="shell-side">
         <h1 className="shell-brand">{APP_NAME}</h1>
         <Menu activeId={active.id} />
+        <div className="shell-foot"><OfflineChip /></div>
       </header>
       <main>
         <div ref={content} id="content" tabIndex={-1} className="shell-view">

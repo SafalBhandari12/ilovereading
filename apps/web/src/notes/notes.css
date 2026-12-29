@@ -251,6 +251,17 @@
   box-shadow: 0 .4rem 1.25rem rgb(0 0 0 / .18);
 }
 
+.notes-export summary {
+  inline-size: fit-content;
+  padding-block: .6rem;
+  cursor: pointer;
+}
+
+.notes-export[open] {
+  display: grid;
+  gap: .6rem;
+}
+
 .notes-empty {
   display: grid;
   gap: .5rem;
@@ -289,6 +300,10 @@
   .notes :is(select, input[type='search']),
   .notes-colors label {
     min-block-size: 2.75rem;
+  }
+
+  .notes-export summary {
+    padding-block: .75rem;
   }
 }
 

@@ -1,4 +1,4 @@
-import { rm, writeFile } from 'node:fs/promises';
+import { readFile, rm, writeFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import type { StoredBook } from '../apps/web/src/storage/library-db';
@@ -165,6 +165,34 @@ test.describe('adding books', () => {
     await expect(queue(page)).toContainText('2 of 2 done');
     await expect(shelf(page)).toHaveCount(2);
   });
+});
+
+test('forms say when they hold something that is not saved', async ({ page }) => {
+  await openLibrary(page);
+  const unsaved = page.locator('[data-unsaved="true"]');
+  await addBook(page, fixture('single-column.pdf'), 'single-column.pdf');
+  await openDetails(page, 'single-column');
+  const title = page.getByRole('textbox', { name: 'Title' });
+  await expect(unsaved).toHaveCount(0);
+  await title.fill('Mine');
+  await expect(unsaved).toHaveCount(1);
+  await page.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(unsaved).toHaveCount(0);
+  await page.getByRole('main').getByRole('link', { name: 'Library' }).click();
+
+  await page.getByRole('button', { name: 'Collections and tags' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('New collection').fill('Poems');
+  await expect(unsaved).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Create' }).first().click();
+  await expect(dialog.getByRole('button', { name: 'Rename Poems' })).toBeVisible();
+  await expect(unsaved).toHaveCount(0);
+  await dialog.getByRole('button', { name: 'Rename Poems' }).click();
+  await expect(unsaved).toHaveCount(0);
+  await dialog.getByLabel('Name', { exact: true }).fill('Poetry');
+  await expect(unsaved).toHaveCount(1);
+  await dialog.getByRole('button', { name: 'Cancel' }).click();
+  await expect(unsaved).toHaveCount(0);
 });
 
 test.describe('finding books', () => {
@@ -453,6 +481,16 @@ test.describe('one book', () => {
     const picture = bookCalled(page, 'The Quiet Shore').locator('img');
     await expect(picture).toBeVisible();
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(300);
+  });
+
+  test('gives back the PDF byte for byte', async ({ page }) => {
+    await openLibrary(page);
+    await addBook(page, fixture('novel.pdf'), 'novel.pdf');
+    await openDetails(page, 'novel');
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByRole('button', { name: 'Save a copy of the PDF' }).click()]);
+    expect(download.suggestedFilename()).toBe('novel.pdf');
+    expect((await readFile(await download.path())).equals(await readFile(fixture('novel.pdf')))).toBe(true);
+    await expect(announcement(page, 'The browser was asked to save the PDF.')).toBeVisible();
   });
 
   test('deletes a book with everything that belongs to it, after saying what that is', async ({ page }) => {
