@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { displayName } from '../file-name';
+import { updateSearchIndex } from '../search/update-index';
 import { explainUnsaved, toStorageError } from '../storage/errors';
 import type { StorageErrorCode } from '../storage/errors';
 import type { PageProgress } from '../storage/read-pages';
@@ -122,7 +123,10 @@ export function useBookText(file: BookFile, pdf: PDFDocumentProxy | null, passwo
     }
 
     setPreparation({ phase: 'checking' });
-    prepare().then(() => report({ phase: 'done' })).catch((cause: unknown) => {
+    prepare().then(() => {
+      report({ phase: 'done' });
+      if (file.id !== null) void updateSearchIndex(file.id);
+    }).catch((cause: unknown) => {
       if (signal.aborted) return;
       const { code } = toStorageError(cause);
       report({ phase: 'failed', message: explained.includes(code) ? explainUnsaved(code, displayName(file.name)) : generalFailure });

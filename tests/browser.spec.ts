@@ -28,7 +28,11 @@ async function lookUp(page: Page, word: string) {
   await go(page, 'dictionary');
   await page.getByLabel('Word', { exact: true }).fill(word);
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('heading', { name: word, level: 3, exact: true })).toBeVisible();
+  const isAsked = page.getByRole('button', { name: 'Look up online from now on' });
+  const found = page.getByRole('heading', { name: word, level: 3, exact: true });
+  await expect(isAsked.or(found)).toBeVisible();
+  if (await isAsked.isVisible()) await isAsked.click();
+  await expect(found).toBeVisible();
 }
 
 test('an open book keeps its place while another view is used', async ({ page }) => {
@@ -232,4 +236,11 @@ test('a book read by scrolling keeps its place too', async ({ page }) => {
   await go(page, 'reader');
   await expect(pageStatus(page)).toHaveText(status);
   await expect.poll(place).toEqual(before);
+});
+
+test('the icons that the app names exist', async ({ page, request }) => {
+  await page.goto('/app');
+  const links = await page.locator('link:is([rel="icon"], [rel="apple-touch-icon"])').evaluateAll((all) => all.map((link) => (link as HTMLLinkElement).href));
+  expect(links).toHaveLength(2);
+  for (const link of links) expect((await request.get(link)).status(), link).toBe(200);
 });

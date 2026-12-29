@@ -307,6 +307,12 @@
   text-align: center;
 }
 
+.reflow-empty.scene-plate {
+  inset: auto;
+  inset-block-start: 40%;
+  inset-inline: 2rem;
+}
+
 /*
  * Text. Measuring uses the same rules, so every length here is part of pagination.
  * Body text sits on whole lines, and space above it is a whole number of lines, so that facing

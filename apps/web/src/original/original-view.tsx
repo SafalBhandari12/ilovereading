@@ -13,12 +13,13 @@ import type { PageShared } from './page-view';
 import { RenderQueue } from './render-queue';
 import { texts } from './texts';
 import { Thumbnails } from './thumbnails';
-import type { OriginalHighlight, OriginalPlace, OriginalViewProps } from './types';
+import type { OriginalMark, OriginalPlace, OriginalViewProps } from './types';
 import { useGestures } from './use-gestures';
 import { useTextSelection } from './use-text-selection';
 import { useViewport } from './use-viewport';
 import { ViewTools } from './view-tools';
 
+const noMarks: readonly OriginalMark[] = [];
 /** While scrolling, the place is saved when the pages rest. */
 const reportMs = 150;
 const messageMs = 6000;
@@ -30,7 +31,7 @@ const hasSelection = () => document.getSelection()?.isCollapsed === false;
 export function OriginalView(props: OriginalViewProps) {
   const {
     pdf, pageIndex, startsLarge, highlights, onPage, onStarted, document: book,
-    pageText, place, onSelection, onSelectionEnd, onHighlight, onTap, onPreviews, onPagesShown, settings, onSettings,
+    pageText, marks = noMarks, place, onSelection, onSelectionEnd, onHighlight, onTap, onPreviews, onPagesShown, settings, onSettings,
   } = props;
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -210,7 +211,7 @@ export function OriginalView(props: OriginalViewProps) {
     return true;
   }
 
-  const byPage = useMemo(() => group(highlights), [highlights]);
+  const byPage = useMemo(() => ({ highlights: group(highlights), marks: group(marks) }), [highlights, marks]);
   const drawn = new Set(near);
   const pages = layout && sizes ? [...new Set([...near, ...held])].sort((a, b) => a - b).flatMap((index) => layout.boxOf(index) ?? []) : [];
   const shownPages = pagesBeside(current, total, view.layout);
@@ -254,7 +255,7 @@ export function OriginalView(props: OriginalViewProps) {
                   key={box.pageIndex} shared={shared} box={box} isDrawn={drawn.has(box.pageIndex)}
                   rotation={rotationOf(sizes.known.get(box.pageIndex) ?? sizes.usual, view.turns)}
                   seen={partOnScreen(box, settled, area)} distance={Math.abs(box.pageIndex - current)}
-                  highlights={byPage.get(box.pageIndex) ?? []}
+                  highlights={byPage.highlights.get(box.pageIndex) ?? []} marks={byPage.marks.get(box.pageIndex) ?? []}
                 />
               ))}
             </div>
@@ -288,8 +289,8 @@ export function OriginalView(props: OriginalViewProps) {
   );
 }
 
-function group(items: readonly OriginalHighlight[]) {
-  const pages = new Map<number, OriginalHighlight[]>();
+function group<T extends { pageIndex: number }>(items: readonly T[]) {
+  const pages = new Map<number, T[]>();
   for (const item of items) {
     const page = pages.get(item.pageIndex);
     if (page) page.push(item);

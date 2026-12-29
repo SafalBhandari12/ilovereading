@@ -1,0 +1,585 @@
+.tour {
+  box-sizing: border-box;
+  inline-size: min(60rem, calc(100vw - 3rem));
+  block-size: min(41rem, calc(100dvh - 3rem));
+  max-inline-size: none;
+  max-block-size: none;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: var(--shadow-3);
+}
+
+.tour[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.tour::backdrop {
+  background: rgb(10 14 13 / .5);
+}
+
+.tour header,
+.tour footer {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-5);
+}
+
+.tour header {
+  border-block-end: 1px solid var(--line);
+}
+
+.tour header p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.tour-steps {
+  display: flex;
+  flex: 1;
+  gap: var(--space-1);
+  max-inline-size: 16rem;
+}
+
+.tour-steps > span {
+  flex: 1;
+  block-size: 4px;
+  border-radius: var(--radius-full);
+  background: var(--line);
+}
+
+.tour-steps > [data-done] {
+  background: var(--accent);
+}
+
+.tour .tour-close {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  min-block-size: 2.75rem;
+  margin-inline: auto calc(var(--space-3) * -1);
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+
+.tour footer {
+  justify-content: flex-end;
+  border-block-start: 1px solid var(--line);
+}
+
+.tour footer button {
+  min-inline-size: 5.5rem;
+}
+
+.tour .tour-skip {
+  margin-inline: calc(var(--space-3) * -1) auto;
+  border-color: transparent;
+  background: none;
+  color: var(--text-muted);
+}
+
+.tour-body {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.tour-words {
+  align-self: center;
+  padding: var(--space-5) var(--space-6) var(--space-5) var(--space-6);
+}
+
+.tour-words h2 {
+  font-size: clamp(1.375rem, 1rem + 1.6vw, 1.875rem);
+  text-wrap: balance;
+}
+
+.tour-words p {
+  max-inline-size: 26rem;
+  text-wrap: pretty;
+}
+
+.tour-words a {
+  color: var(--accent);
+  text-underline-offset: .2em;
+}
+
+.tour-demo {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: var(--space-4);
+  box-sizing: border-box;
+  min-inline-size: 0;
+  padding: var(--space-5);
+  background: var(--surface-sunken);
+}
+
+.tour-demo p {
+  margin: 0;
+}
+
+/* The page that the reader tries things on. */
+
+.tour-screen {
+  display: grid;
+  align-content: center;
+  gap: var(--space-3);
+  box-sizing: border-box;
+  min-block-size: 12rem;
+  padding: var(--space-4);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: light-dark(#dfe4e2, #1b1f20);
+}
+
+.tour-screen [role='status'] {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+}
+
+.tour-paper {
+  --paper: #fffdf8;
+  --ink: #24211c;
+  padding: var(--space-4) var(--space-5);
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  font-family: var(--font-book);
+  line-height: 1.55;
+  box-shadow: var(--shadow-1);
+}
+
+.tour-paper[data-paper='sepia'] {
+  --paper: #f5e9d0;
+  --ink: #3b2f20;
+}
+
+.tour-paper[data-paper='dark'] {
+  --paper: #1e1f21;
+  --ink: #d9d5cb;
+}
+
+.tour-paper mark {
+  border-radius: 2px;
+  background: #ffe27a;
+  color: #24211c;
+}
+
+.tour-scene {
+  background-position: center 60%;
+  background-size: cover;
+}
+
+.tour-scene .tour-paper {
+  justify-self: center;
+  max-inline-size: 17rem;
+}
+
+/* Stays as it is while the text grows. */
+.tour-views {
+  block-size: 15.5rem;
+}
+
+.tour-views .tour-paper {
+  max-block-size: 13rem;
+  overflow: hidden;
+}
+
+/* A page as a scanner sees it: small, two columns, a little crooked. */
+.tour-original {
+  justify-self: center;
+  box-sizing: border-box;
+  inline-size: 11rem;
+  block-size: 13.5rem;
+  padding: .75rem;
+  overflow: hidden;
+  background: #f1eee6;
+  color: #38352f;
+  box-shadow: var(--shadow-2);
+  rotate: -.7deg;
+}
+
+.tour-original h3 {
+  margin: 0 0 .3rem;
+  font: 400 .5rem / 1 var(--font-book);
+  text-align: center;
+}
+
+.tour-original p {
+  columns: 2;
+  column-gap: .5rem;
+  font: .4375rem / 1.35 var(--font-book);
+  text-align: justify;
+  hyphens: auto;
+}
+
+/* Controls of the demos */
+
+.tour-choice {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.tour-choice legend,
+.tour-note,
+.tour-range,
+.tour-words-to-look-up > span,
+.tour-hint {
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.tour-choice legend {
+  margin-block-end: var(--space-1);
+  padding: 0;
+}
+
+.tour-choice > div,
+.tour-words-to-look-up > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.tour-choice label {
+  position: relative;
+}
+
+.tour-choice input {
+  position: absolute;
+  opacity: 0;
+}
+
+.tour-choice label > span {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-block-size: 2.5rem;
+  padding: .25rem .75rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  font-size: var(--text-label);
+  cursor: pointer;
+}
+
+.tour-choice :checked + span {
+  border-color: var(--accent);
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.tour-choice :focus-visible + span {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.tour-range,
+.tour-note {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.tour-range input {
+  inline-size: 100%;
+  min-block-size: 2rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.tour-note input {
+  inline-size: 100%;
+}
+
+/* Keeps its room, so that the page does not jump when a sentence is chosen. */
+.tour-note[hidden] {
+  display: grid;
+  visibility: hidden;
+}
+
+.tour-note small:empty::after {
+  content: '\200b';
+}
+
+.tour-sentence,
+.tour-sentence:hover:not(:disabled, [aria-disabled='true']) {
+  display: inline;
+  min-block-size: 0;
+  padding: .1em 0;
+  border: 0;
+  border-radius: 2px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  line-height: inherit;
+  text-align: start;
+}
+
+.tour-sentence:hover {
+  text-decoration: underline;
+  text-decoration-color: #b9a25a;
+  text-underline-offset: .25em;
+}
+
+.tour-sentence[aria-pressed='true'],
+.tour-sentence[aria-pressed='true']:hover {
+  background: #ffe27a;
+  box-shadow: none;
+  color: #24211c;
+}
+
+.tour-words-to-look-up {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.tour-entry {
+  min-block-size: 4em;
+}
+
+.tour-entry strong {
+  font-family: var(--font-book);
+  font-size: var(--text-large);
+}
+
+.tour-entry em {
+  color: var(--accent);
+  font-family: var(--font-book);
+}
+
+.tour-entry small {
+  display: block;
+  color: var(--text-muted);
+}
+
+/* Welcome: all of it inside the frame of the device. */
+
+.tour-device {
+  display: grid;
+  gap: var(--space-4);
+  justify-self: center;
+  align-self: center;
+  inline-size: min(100%, 22rem);
+}
+
+.tour-device > div {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--space-3);
+  padding: var(--space-5);
+  border: 2px solid var(--accent);
+  border-radius: 1.25rem;
+  background: var(--surface-raised);
+}
+
+.tour-device > div > span {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-2);
+  border-radius: var(--radius);
+  background: var(--accent-soft);
+  font-size: var(--text-label);
+}
+
+.tour-device > div .icon {
+  color: var(--accent);
+}
+
+.tour-device > p {
+  display: flex;
+  justify-content: center;
+  gap: var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+/* Adding */
+
+.tour-add {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-3);
+  text-align: center;
+}
+
+.tour-add > p {
+  color: var(--text-muted);
+}
+
+.tour-add > [role='status'] {
+  display: block;
+  min-block-size: 1.5em;
+  color: var(--text);
+}
+
+.tour-add .controls {
+  justify-content: center;
+}
+
+.tour-add button.primary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.tour-books {
+  display: flex;
+  align-items: end;
+  gap: 5px;
+  margin-block-end: var(--space-2);
+}
+
+.tour-books > span {
+  inline-size: 1.4rem;
+  block-size: 6rem;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.tour-books > span:nth-child(2) {
+  block-size: 5rem;
+  background: light-dark(#b9843b, #c99a56);
+}
+
+.tour-books > span:nth-child(3) {
+  block-size: 5.6rem;
+  background: light-dark(#6d7f8c, #8b9dab);
+  rotate: 7deg;
+  transform-origin: bottom left;
+  translate: 5px 0;
+}
+
+/* Progress */
+
+.tour-progress {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-5);
+}
+
+.tour-progress strong {
+  display: block;
+  font: 600 1.75rem / 1.3 var(--font-book);
+}
+
+.tour-progress label {
+  margin-block-start: var(--space-4);
+}
+
+.tour-spine {
+  position: relative;
+  display: block;
+  inline-size: 7rem;
+  block-size: 10rem;
+  overflow: hidden;
+  border-radius: 3px 6px 6px 3px;
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-2), inset 5px 0 0 var(--accent);
+}
+
+.tour-spine > span {
+  position: absolute;
+  inset: 0 0 auto 5px;
+  background: var(--accent-soft);
+  border-block-end: 2px solid var(--accent);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tour-body > * {
+    animation: tour-in .25s ease-out;
+  }
+
+  @keyframes tour-in {
+    from {
+      opacity: 0;
+      translate: 0 .5rem;
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .tour-steps > [data-done],
+  .tour-spine > span {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+
+  .tour-choice :checked + span,
+  .tour-sentence[aria-pressed='true'] {
+    outline: 2px solid Highlight;
+  }
+}
+
+@media (max-width: 50rem) {
+  .tour-body {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+  }
+
+  .tour-words {
+    padding: var(--space-5) var(--space-5) var(--space-4);
+  }
+
+  .tour-words p {
+    max-inline-size: none;
+  }
+
+  .tour {
+    block-size: min(52rem, calc(100dvh - 3rem));
+  }
+}
+
+/* The whole screen of a phone. */
+@media (max-width: 40rem) {
+  .tour {
+    inline-size: 100vw;
+    block-size: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .tour header,
+  .tour footer {
+    padding-inline: var(--space-4);
+  }
+
+  .tour footer {
+    padding-block-end: max(var(--space-3), env(safe-area-inset-bottom));
+  }
+
+  .tour-words {
+    padding: var(--space-4) var(--space-4) var(--space-3);
+  }
+
+  .tour-words p {
+    margin-block: var(--space-2);
+  }
+
+  .tour-demo {
+    padding: var(--space-4);
+  }
+
+  .tour-choice label > span,
+  .tour-words-to-look-up button {
+    min-block-size: 2.75rem;
+  }
+}

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { explainUnsaved, toStorageError } from '../storage/errors';
 import { bookPreference } from '../storage/library-records';
-import { readPreference, savePreference } from '../storage/preferences';
+import { onAnyChange } from '../storage/changes';
+import { changePreference, readPreference } from '../storage/preferences';
 import type { OriginalSettings } from '../original/types';
 import { isColour } from './paper-colours';
 import {
@@ -51,13 +52,8 @@ export function repairForBook(value: unknown): StoredForBook {
   return { version: 1, settings: settings == null ? null : repairChange(settings), ...(shown && { original: shown }) };
 }
 
-/** Writes go one after the other and start from what is stored, so another tab's choices are not undone. */
-let writing: Promise<unknown> = Promise.resolve();
-function update(id: string, change: (stored: unknown) => unknown): Promise<void> {
-  const write = writing.then(async () => savePreference(id, change(await readPreference(id))));
-  writing = write.catch(() => undefined);
-  return write;
-}
+/** Starts from what is stored, so another tab's choices are not undone. */
+const update = async (id: string, change: (stored: unknown) => unknown): Promise<void> => { await changePreference(id, change); };
 
 const updateAll = (change: (settings: SettingsChange) => SettingsChange) => update(settingsPreference, (stored) => (
   { version: 1, settings: change(repairChange(fieldsOf(stored).settings)) } satisfies Stored
@@ -97,13 +93,30 @@ export function useReaderSettings(bookId: string | null): SettingsControl | null
 
   useEffect(() => {
     let isActive = true;
-    void Promise.all([
-      readPreference(settingsPreference).catch(() => undefined),
-      bookId === null ? undefined : readPreference(bookPreference(bookId)).catch(() => undefined),
-    ]).then(([all, book]) => {
-      if (isActive) setLoaded({ all: repairChange(fieldsOf(all).settings), book: repairForBook(book) });
+    let isFirst = true;
+    const load = async (): Promise<void> => {
+      const before = current.current;
+      const [all, book] = await Promise.all([
+        readPreference(settingsPreference).catch(() => undefined),
+        bookId === null ? undefined : readPreference(bookPreference(bookId)).catch(() => undefined),
+      ]);
+      if (!isActive) return;
+      // Something was chosen here meanwhile, which may not have been stored yet when this was read.
+      if (before !== current.current) return load();
+      const stored = repairForBook(book);
+      // How the original pages lie belongs to the window that shows them, so another tab does not change it.
+      setLoaded({ all: repairChange(fieldsOf(all).settings), book: before && !isFirst ? { ...before.book, settings: stored.settings } : stored });
+      isFirst = false;
+    };
+    void load();
+    // Another tab, or the settings of the app while this book waits behind them.
+    const stop = onAnyChange((change) => {
+      if (change.kind === 'setting' && (change.id === settingsPreference || (bookId !== null && change.id === bookPreference(bookId)))) void load();
     });
-    return () => { isActive = false; };
+    return () => {
+      isActive = false;
+      stop();
+    };
   }, [bookId]);
 
   const watch = useCallback((saving: Promise<void>) => {

@@ -538,6 +538,19 @@ test.describe('selecting words', () => {
     await expect(status(page)).toHaveText('Original page 31 of 40');
     await expect(marks(page)).toBeInViewport({ ratio: 1 });
   });
+
+  test('found words are marked and brought into sight', async ({ page }) => {
+    await open(page, numbered(40));
+    await demo(page, (api) => {
+      const box = [0.1, 0.6, 0.3, 0.62] as const;
+      api.set({ marks: [{ pageIndex: 30, box, isCurrent: true }, { pageIndex: 30, box: [0.1, 0.7, 0.3, 0.72] }], place: { pageIndex: 30, box } });
+    });
+    await expect(status(page)).toHaveText('Original page 31 of 40');
+    const found = view(page).locator('.original-found');
+    await expect(found).toHaveCount(2);
+    await expect(found.first()).toBeInViewport({ ratio: 1 });
+    await expect(found.first()).toHaveAttribute('data-current', 'true');
+  });
 });
 
 test.describe('links in the file', () => {

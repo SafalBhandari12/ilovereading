@@ -606,6 +606,36 @@ test.describe('preparing texts in the background', () => {
   });
 });
 
+test('a book that was prepared in the background can be searched without opening it', async ({ page }) => {
+  await openLibrary(page);
+  await addBook(page, fixture('single-column.pdf'), 'single-column.pdf');
+  const indexes = () => page.evaluate(async () => {
+    const open = indexedDB.open('reader-library');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const count = open.result.transaction('search').objectStore('search').count();
+    await new Promise((resolve) => { count.onsuccess = resolve; });
+    open.result.close();
+    return count.result;
+  });
+  await expect.poll(indexes, { timeout: 30_000 }).toBeGreaterThan(0);
+  await searchBox(page).fill('softened');
+  await expect(page.getByRole('region', { name: 'Inside your books' })).toContainText('softened the path');
+
+  // A book from before there was a search gets its index while the library is open, before anybody searches.
+  await page.goto('/licenses/THIRD-PARTY.txt');
+  await page.evaluate(async () => {
+    const open = indexedDB.open('reader-library');
+    await new Promise((resolve) => { open.onsuccess = resolve; });
+    const transaction = open.result.transaction('search', 'readwrite');
+    transaction.objectStore('search').clear();
+    await new Promise((resolve) => { transaction.oncomplete = resolve; });
+    open.result.close();
+  });
+  expect(await indexes()).toBe(0);
+  await openLibrary(page);
+  await expect.poll(indexes, { timeout: 30_000 }).toBeGreaterThan(0);
+});
+
 test('a book whose text came up by itself has no reading place, and is not called begun', async ({ page }) => {
   await openLibrary(page);
   await chooser(page).setInputFiles(['Alpha', 'Beta'].map((title) => pdfFile(`${title}.pdf`, smallBook({ title, line: title }))));
@@ -623,6 +653,16 @@ test('a book whose text came up by itself has no reading place, and is not calle
   await openDetails(page, 'Alpha');
   await expect(page.getByText('0% read')).toBeVisible();
   await expect(page.getByText(/Last on page/)).toHaveCount(0);
+});
+
+test('the offer of the tour stays in its place while the first book is added', async ({ page }) => {
+  await openLibrary(page);
+  const invite = page.locator('.tour-invite');
+  await expect(invite).toBeVisible();
+  await invite.evaluate((element) => { element.dataset.same = 'yes'; });
+  await addBook(page, fixture('single-column.pdf'), 'single-column.pdf');
+  await expect(shelf(page)).toHaveCount(1);
+  await expect(invite).toHaveAttribute('data-same', 'yes');
 });
 
 test('another tab sees every change', async ({ page, context }) => {

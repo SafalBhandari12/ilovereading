@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
@@ -7,6 +8,12 @@ export const fixture = (name: string) => fileURLToPath(new URL(`../apps/web/publ
 
 /** Playwright's WebKit for Windows lacks parts that the one for macOS has. A test that needs them says which. */
 export const isWindowsWebkit = (browserName: string) => browserName === 'webkit' && process.platform === 'win32';
+
+/** The file of the dictionary with the entries around a word. */
+export function shardOf(word: string) {
+  const { shards } = JSON.parse(readFileSync(new URL('../apps/web/public/dictionary/en/manifest.json', import.meta.url), 'utf8')) as { shards: { first: string; path: string }[] };
+  return `/dictionary/en/${shards.filter(({ first }) => first <= word).at(-1)!.path}`;
+}
 
 /** The hidden input behind “Add PDFs”. */
 export const chooser = (page: Page) => page.getByLabel('Add PDFs');
@@ -91,7 +98,7 @@ export async function showOriginal(page: Page) {
 }
 
 /** Notes and the panel about the text carry a number in their name. */
-export async function openPanel(page: Page, name: 'Contents' | 'Notes' | 'Appearance' | 'About this text') {
+export async function openPanel(page: Page, name: 'Contents' | 'Search' | 'Notes' | 'Appearance' | 'Scene' | 'About this text') {
   // Bars that have left come back with a click on the page.
   if (await page.locator('.reflow-reader[data-bare]').count() > 0) await stage(page).click();
   const tool = name === 'About this text' ? /^(About this text|Check text)/ : new RegExp(`^${name}`);

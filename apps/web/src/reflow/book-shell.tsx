@@ -5,6 +5,8 @@ import type { useCorrections } from '../corrections/use-corrections';
 import type { Locator } from '../document/model';
 import { OriginalView } from '../original/original-view';
 import { useReadingSession } from '../progress/use-reading-session';
+import { SceneBackdrop, useSceneSound, useStillness } from '../scenes';
+import { sceneFileStore } from '../storage/scene-files';
 import { AdviceStrip } from './advice-strip';
 import type { BookFile } from './book-file';
 import { bookTexts } from './book-texts';
@@ -27,6 +29,7 @@ import { PanelBody } from './reader-panel-body';
 import { PanelFrame } from './reader-panel-frame';
 import { isTool, panelTitle } from './reader-panels';
 import type { OpenPanel } from './reader-panels';
+import type { useScene } from './reader-scene';
 import { readerTexts as texts } from './reader-texts';
 import { ReaderToolbar } from './reader-toolbar';
 import type { PanelName, Tool, ToolName } from './reader-toolbar';
@@ -41,6 +44,7 @@ import { useChapters } from './use-chapters';
 import { useControls } from './use-controls';
 import { useFullscreen } from './use-fullscreen';
 import { useMarkActions } from './use-mark-actions';
+import { useMatchMarks } from './use-match-marks';
 import { useOriginalMenu } from './use-original-menu';
 import type { usePosition } from './use-position';
 import type { useReadingMode } from './use-reading-mode';
@@ -53,7 +57,7 @@ const nothingShown: ShownText = { pdfPages: [], bookmarkIds: [] };
 
 /** An open book in the whole window: its bars, its pages and one panel. */
 export function BookShell({
-  file, title, pdf, pdfProblem, book, isCurrent, textState, mode: view, reading, marks, corrections, settings: control,
+  file, title, pdf, pdfProblem, book, isCurrent, textState, mode: view, reading, marks, corrections, settings: control, scene: sceneState,
   message, say, onClose,
 }: {
   file: BookFile;
@@ -68,6 +72,7 @@ export function BookShell({
   marks: ReturnType<typeof useAnnotations>;
   corrections: ReturnType<typeof useCorrections>;
   settings: SettingsControl;
+  scene: ReturnType<typeof useScene>;
   message: ReaderMessage | null;
   say: (message: ReaderMessage | null) => void;
   onClose: () => void;
@@ -75,6 +80,7 @@ export function BookShell({
   const { mode, original, canRead, advice } = view;
   const { text, textVersion, newer, status, preparation, stop, start, showNewer } = textState;
   const { settings } = control;
+  const { scene } = sceneState;
   const { annotations, strict } = marks;
   const isText = mode === 'text';
 
@@ -102,9 +108,22 @@ export function BookShell({
   // Original pages have no margin that bars could lie on. Beside something that keeps the bars they get the room between them.
   const isOver = isAuto && (isText || !(hasPreviews || (panel !== null && !isNarrow)));
 
-  useEffect(() => { if (!isCurrent) closeTurnSound(); }, [isCurrent]);
+  // Scene
+
+  const sound = useSceneSound(scene, sceneFileStore);
+  const stillness = useStillness();
+  const { stop: stopSound } = sound;
+  useEffect(() => {
+    if (isCurrent) return;
+    stopSound();
+    closeTurnSound();
+  }, [isCurrent, stopSound]);
   useEffect(() => closeTurnSound, []);
+  const hasScene = scene.mix.picture !== 'none' && !hasForcedColors;
   const isDark = settings.tone === 'dark' || (settings.tone === 'custom' && isDarkPaper(settings.customPaper));
+  const backdrop = useMemo(() => (
+    hasScene ? <SceneBackdrop state={scene} store={sceneFileStore} still={scene.still || stillness !== null} dark={isDark} /> : null
+  ), [hasScene, scene, stillness, isDark]);
 
   // Focus and panels
 
@@ -137,13 +156,15 @@ export function BookShell({
     else if (isAuto) controls.toggle();
   }, [panel, isNarrow, isAuto, controls.toggle]);
   /** On a phone the panel lies over the place it leads to. */
-  const goTo = useCallback((locator: Locator) => {
+  const goTo = useCallback((locator: Locator, isMatch = false) => {
     if (isNarrow) {
       setPanel(null);
       window.setTimeout(focusBook, 0);
     }
-    view.goTo(locator);
+    view.goTo(locator, isMatch);
   }, [isNarrow, focusBook, view.goTo]);
+
+  useMatchMarks({ marks: original.marks, isSearching: panel?.name === 'search', shownPages, onClear: view.clearMarks });
 
   // Marks
 
@@ -203,7 +224,7 @@ export function BookShell({
     focusBook();
   };
 
-  const problems = [pdfProblem, marks.problem, reading.problem, control.problem, corrections.problem, timeProblem];
+  const problems = [pdfProblem, marks.problem, reading.problem, control.problem, sceneState.problem, corrections.problem, timeProblem];
   const notices: Notice[] = [
     ...problems.flatMap((problem) => (problem ? [{ id: problem, body: <p>{problem}</p>, isProblem: true, canDismiss: problem !== pdfProblem }] : [])),
     ...(file.id === null ? [{ id: 'unstored', body: <p>{texts.notStored}</p> }] : []),
@@ -218,8 +239,10 @@ export function BookShell({
 
   const tools: Tool[] = [
     { name: 'contents', label: texts.contents, short: texts.contents },
+    { name: 'search', label: texts.search, short: texts.search },
     { name: 'notes', label: annotations.length > 0 ? texts.notesCount(annotations.length) : texts.notes, short: texts.notes },
     ...(isText ? [{ name: 'appearance', label: texts.appearance, short: texts.appearance } as const] : []),
+    { name: 'scene', label: texts.scene, short: texts.scene },
     ...(isText ? [{
       name: 'about', label: warningCount > 0 ? texts.checkText(warningCount) : texts.about, short: texts.aboutShort, hasNews: warningCount > 0,
     } as const] : []),
@@ -237,9 +260,13 @@ export function BookShell({
 
   function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     // The focus leaves a hidden book only with the next frame, and keys pressed until then are not for it.
-    if (!isCurrent || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (!isCurrent || event.defaultPrevented || event.altKey) return;
     const isInPanel = (event.target as Element).closest('.reader-panel') !== null;
-    if (event.key === 'Escape') {
+    if (event.ctrlKey || event.metaKey) {
+      // The browser's own search only sees the pages that are drawn. Asked twice, it still comes.
+      if (event.key.toLowerCase() !== 'f' || event.shiftKey || panel?.name === 'search') return;
+      setPanel({ name: 'search' });
+    } else if (event.key === 'Escape') {
       if (!isInPanel && isText && reader.current?.onKey(event)) return event.preventDefault();
       if (originalMenu.open) originalMenu.close();
       else if (panel) closePanel();
@@ -280,7 +307,7 @@ export function BookShell({
             annotations={annotations} placed={placed} advice={view.latestAdvice} strict={strict} corrections={corrections} notes={notes} progress={strip}
             settings={control} prefersReducedMotion={prefersReducedMotion} hasForcedColors={hasForcedColors}
             roomForTwo={!laidOut || canShowTwoPages(laidOut.stage.width, settings.size)}
-            say={say} onPanel={setPanel} onClose={closePanel}
+            scene={{ state: scene, onChange: sceneState.setScene, sound, stillness, isOriginal: !isText }} say={say} onPanel={setPanel} onClose={closePanel}
           />
         </PanelFrame>
       )}
@@ -306,7 +333,7 @@ export function BookShell({
 
       {book && (
         <Reader
-          key={textVersion} ref={reader} book={book} isActive={isText} settings={settings}
+          key={textVersion} ref={reader} book={book} isActive={isText} settings={settings} hasScene={hasScene} backdrop={backdrop}
           jumps={view.jumps} position={view.textPosition} onPosition={view.onPosition} marks={placed} chapters={chapters}
           found={view.found} held={held} before={view.before} endTurn={view.endTurn} onLeave={view.leave} onReturn={view.goBack}
           onShown={setShownText} onLayout={onLayout} onTap={onTap} onOriginal={view.showOriginal}
@@ -316,7 +343,7 @@ export function BookShell({
       {!isText && !pdfProblem && (
         <div className="reader-original">
           <OriginalView
-            pdf={pdf} pageIndex={original.pageIndex} startsLarge={original.isLarge} place={original.place}
+            pdf={pdf} pageIndex={original.pageIndex} startsLarge={original.isLarge} place={original.place} marks={original.marks}
             highlights={pageHighlights} document={document_} pageText={pageText}
             onPage={view.onPage} onStarted={view.onStarted} onPagesShown={setShownPages}
             onSelection={originalMenu.onSelection} onSelectionEnd={originalMenu.onSelectionEnd} onHighlight={originalMenu.onHighlight}

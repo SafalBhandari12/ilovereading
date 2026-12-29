@@ -77,9 +77,15 @@ const marginShares = {
 
 const clamp = (value: number, least: number, most: number) => Math.min(most, Math.max(least, value));
 
-/** A phone has no room for a desk. */
-function deskMargins(width: number, height: number, isScroll: boolean) {
+/** A phone has no room for a desk. With a scene the book leaves some, so that the picture shows around it. */
+function deskMargins(width: number, height: number, isScroll: boolean, hasScene: boolean) {
   const isSmall = width < 640 || height < 360;
+  if (hasScene) {
+    return {
+      inline: Math.round(width * (isSmall ? 0.06 : 0.1)),
+      block: isScroll ? 0 : Math.round(height * (isSmall ? 0.05 : 0.055)),
+    };
+  }
   const margin = isSmall || isScroll ? 0 : deskMarginWide;
   return { inline: margin, block: margin };
 }
@@ -89,10 +95,10 @@ export function canShowTwoPages(stageWidth: number, size: number) {
 }
 
 /** Chooses page and margin sizes from the measured reading area. */
-export function bookGeometry(width: number, height: number, settings: ReaderSettings): Geometry {
+export function bookGeometry(width: number, height: number, settings: ReaderSettings, hasScene = false): Geometry {
   const { layout, size, leading } = settings;
   const mode = layout === 'scroll' ? 'scroll' : 'paged';
-  const desk = deskMargins(width, height, mode === 'scroll');
+  const desk = deskMargins(width, height, mode === 'scroll', hasScene);
   const stageWidth = width - desk.inline * 2;
   const stageHeight = height - desk.block * 2;
   const roomForTwo = canShowTwoPages(stageWidth, size);

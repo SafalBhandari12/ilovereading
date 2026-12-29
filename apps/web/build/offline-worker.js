@@ -128,7 +128,7 @@ async function cachedOrDownload(path) {
   const asset = assetsByPath.get(path);
   const stored = await cache.match(path);
   if (stored && await isIntact(stored.clone(), asset.integrity)) return stored;
-  if (stored) await cache.delete(path);
+  // A damaged copy stays until there is a good one. Its hash keeps it from ever being used.
   const response = await download(asset);
   // The page gets its file even when there is no room to keep it.
   await cache.put(path, response.clone()).catch(() => undefined);
@@ -139,12 +139,13 @@ self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (request.method !== 'GET' || url.origin !== self.location.origin) return;
-  if (request.mode === 'navigate' && ['/', '/app', '/app/'].includes(url.pathname)) {
-    // Without its own start page this version cannot run, so the server's may start instead.
-    event.respondWith(cachedOrDownload('/index.html').catch(() => fetch(request)));
+  // Every address below /app belongs to the app, unless it names a file.
+  const path = /^\/app\/[^.]*$/.test(url.pathname) ? '/app' : url.pathname;
+  if (!assetsByPath.has(path)) return;
+  if (request.mode === 'navigate') {
+    // Without its own page this version cannot run, so the server's may start instead.
+    event.respondWith(cachedOrDownload(path).catch(() => fetch(request)));
     return;
   }
-  if (!url.search && assetsByPath.has(url.pathname)) {
-    event.respondWith(cachedOrDownload(url.pathname).catch(() => Response.error()));
-  }
+  if (!url.search) event.respondWith(cachedOrDownload(path).catch(() => Response.error()));
 });

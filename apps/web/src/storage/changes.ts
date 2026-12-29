@@ -2,6 +2,10 @@ import type { StorageErrorCode } from './errors';
 
 /** What one tab tells the others after it has saved something. Never any content. */
 export type Change =
+  /** A setting that all tabs share, by the id of its record in the store `preferences`. */
+  | { kind: 'setting'; id: string }
+  /** The search index of a book was built, or with null all of them were deleted. */
+  | { kind: 'index'; bookId: string | null }
   /** Books were added, removed or repaired. */
   | { kind: 'library' }
   /** Titles, covers, collections, tags or states of books changed. */

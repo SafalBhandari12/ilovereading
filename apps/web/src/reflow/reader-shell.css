@@ -498,6 +498,36 @@ html[data-reading] body {
   margin-block-start: 0;
 }
 
+/* The card of a word has a frame and a title of its own for other places. Here the panel is both. */
+.reader-panel[data-panel='define'] > header h3 {
+  overflow: hidden;
+  font: 600 1.375rem / 1.25 var(--font-book);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.reader-panel .define {
+  inline-size: auto;
+  max-block-size: none;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+.reader-panel .define > header {
+  display: none;
+}
+
+.reader-panel .define-body {
+  overflow: visible;
+  padding: 0;
+}
+
+.reader-panel .define > footer {
+  padding-inline: 0;
+}
+
 .reader-panel-end {
   display: block;
   block-size: 1px;

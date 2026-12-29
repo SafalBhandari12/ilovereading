@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
+import { ActionButton } from '../action-button';
+import { getIndexing, updateAllSearchIndexes } from '../search/update-index';
 import { onAnyChange } from '../storage/changes';
 import { formatBytes } from '../storage/format';
 import { readJournal } from '../storage/journal';
 import { isKeptByBrowser, requestKeeping } from '../storage/persistence';
+import { deleteIndexes } from '../storage/search-records';
 import { Section } from './section';
 import { texts } from './texts';
 
@@ -30,6 +33,7 @@ export function StorageSection() {
       {use === null && <p>{texts.storageUnknown}</p>}
       {use && <Parts use={use} />}
       <Keeping />
+      <SearchIndex onDone={() => setRevision((count) => count + 1)} />
     </Section>
   );
 }
@@ -62,6 +66,32 @@ function Keeping() {
         <button type="button" onClick={() => void requestKeeping().then((isGranted) => { setIsKept(isGranted); setIsRefused(!isGranted); })}>{texts.askToKeep}</button>
       )}
       <p role="status">{isRefused && texts.keptRefused}</p>
+    </>
+  );
+}
+
+function SearchIndex({ onDone }: { onDone: () => void }) {
+  const [phase, setPhase] = useState<'idle' | 'busy' | 'done' | 'failed'>('idle');
+
+  async function rebuild() {
+    setPhase('busy');
+    try {
+      await deleteIndexes();
+      await updateAllSearchIndexes({ retry: true });
+      setPhase(getIndexing().failed.size > 0 ? 'failed' : 'done');
+    } catch {
+      setPhase('failed');
+    }
+    onDone();
+  }
+
+  return (
+    <>
+      <h3>{texts.index}</h3>
+      <p>{texts.indexHint}</p>
+      <ActionButton disabled={phase === 'busy'} onClick={() => void rebuild()}>{phase === 'busy' ? texts.rebuilding : texts.rebuild}</ActionButton>
+      <p role="status">{phase === 'done' && texts.rebuilt}</p>
+      {phase === 'failed' && <p role="alert">{texts.rebuildFailed}</p>}
     </>
   );
 }

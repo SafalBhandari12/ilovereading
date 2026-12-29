@@ -1,0 +1,326 @@
+.search-field {
+  position: relative;
+}
+
+.search-field > .icon {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: .75rem;
+  margin-block: auto;
+  color: var(--text-muted);
+  pointer-events: none;
+}
+
+.search-field input {
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding-inline: 2.5rem .75rem;
+  font-size: 1rem;
+}
+
+.search-panel {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-inline-size: 0;
+}
+
+/* Stays in reach while the list scrolls under it. */
+.search-top {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  display: grid;
+  gap: var(--space-2);
+  padding-block-end: var(--space-2);
+  background: var(--search-ground, var(--surface-raised));
+}
+
+.search-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-block-size: 2.5rem;
+}
+
+.search-bar p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-label);
+  font-variant-numeric: tabular-nums;
+}
+
+.search-steps {
+  display: flex;
+  gap: var(--space-1);
+}
+
+.search-step {
+  display: grid;
+  place-items: center;
+  inline-size: 2.5rem;
+  padding: 0;
+}
+
+.search-hint,
+.search-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.search-hint p {
+  margin-block: 0 var(--space-2);
+}
+
+.search-note {
+  padding: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--surface-sunken);
+  color: var(--text);
+}
+
+.search-note[role='alert'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.search-panel ul,
+.search-library ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.search-results {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+}
+
+.search-group h4 {
+  margin: 0 0 var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.search-hit {
+  display: grid;
+  gap: .15rem;
+  inline-size: 100%;
+  min-block-size: 2.75rem;
+  padding: var(--space-2) var(--space-3);
+  border-color: transparent;
+  background: none;
+  text-align: start;
+  line-height: 1.45;
+}
+
+/* The buttons of the library are centred rows, whichever of the two files is loaded last. */
+.search-library .search-book .search-hit {
+  display: grid;
+  align-items: normal;
+  justify-content: normal;
+  gap: .15rem;
+}
+
+.search-hit:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--surface-hover);
+}
+
+.search-hit[aria-current] {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.search-hit[aria-current]:dir(rtl) {
+  box-shadow: inset -3px 0 0 var(--accent);
+}
+
+.search-excerpt {
+  font-size: .9375rem;
+  overflow-wrap: anywhere;
+}
+
+.search-excerpt mark {
+  border-radius: 2px;
+  background: light-dark(#fbe7a1, #5c4a12);
+  color: inherit;
+  /* Bold as well, because colour alone does not reach everybody. */
+  font-weight: 650;
+}
+
+.search-place {
+  color: var(--text-muted);
+  font-size: var(--text-small);
+}
+
+.search-more {
+  justify-self: start;
+  font-size: var(--text-label);
+}
+
+.search-library {
+  display: grid;
+  gap: var(--space-4);
+  min-inline-size: 0;
+  max-inline-size: 52rem;
+}
+
+.search-count {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.search-count:empty {
+  display: none;
+}
+
+.search-book {
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-large);
+  background: var(--surface-raised);
+}
+
+.search-book header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+  margin-block-end: var(--space-2);
+  padding-inline: var(--space-3);
+}
+
+.search-book h3 {
+  margin: 0;
+  font-family: var(--font-book);
+  font-size: var(--text-large);
+  overflow-wrap: anywhere;
+}
+
+.search-book header span {
+  color: var(--text-muted);
+  font-size: var(--text-label);
+}
+
+.search-book .search-more {
+  margin: var(--space-2) var(--space-3) 0;
+}
+
+.search-coverage {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+}
+
+.search-coverage p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.search-coverage details {
+  padding-inline: var(--space-3);
+  border-radius: var(--radius);
+  background: var(--warning-soft);
+}
+
+.search-coverage summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-block-size: 2.75rem;
+  color: var(--text);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.search-coverage summary .icon {
+  color: var(--warning);
+}
+
+/* A flex summary loses its own marker. */
+.search-coverage summary::after {
+  content: '';
+  inline-size: .45rem;
+  block-size: .45rem;
+  margin-inline: auto .25rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  rotate: 45deg;
+}
+
+.search-coverage details[open] summary::after {
+  rotate: 225deg;
+}
+
+.search-coverage details p {
+  color: var(--text);
+}
+
+.search-coverage details ul {
+  padding-block: var(--space-2) var(--space-3);
+}
+
+.search-coverage li {
+  padding-block: .15rem;
+}
+
+.search-coverage a {
+  overflow-wrap: anywhere;
+}
+
+.search-coverage details button {
+  margin-block-end: var(--space-3);
+}
+
+@media (pointer: coarse) {
+  .search-step {
+    inline-size: 2.75rem;
+  }
+
+  .search-coverage a {
+    display: inline-block;
+    padding-block: .6rem;
+  }
+}
+
+@media (forced-colors: active) {
+  .search-hit[aria-current] {
+    border-color: Highlight;
+  }
+
+  .search-excerpt mark {
+    background: Mark;
+    color: MarkText;
+  }
+}
+
+/* The match stands in the first two lines, and a panel has no room for more. */
+.search-panel .search-excerpt {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.search-field input::-webkit-search-cancel-button {
+  appearance: none;
+  inline-size: 1.25rem;
+  block-size: 1.25rem;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='1.8' stroke-linecap='round'%3E%3Cpath d='m6 6 12 12M18 6 6 18'/%3E%3C/svg%3E") center / contain no-repeat;
+  cursor: pointer;
+}
+
+@media (max-width: 40rem) {
+  .search-book {
+    padding: var(--space-3) var(--space-1);
+  }
+}

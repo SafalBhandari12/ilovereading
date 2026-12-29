@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { contrast, customColours, isColour, isDarkPaper, readableContrast } from './paper-colours';
-import { defaultSettings } from './settings';
+import { bookGeometry, defaultSettings } from './settings';
 import { repairChange, repairForBook } from './settings-store';
 
 describe('stored settings', () => {
@@ -50,5 +50,15 @@ describe('colours of the reader', () => {
     expect(Object.values(colours).every(isColour)).toBe(true);
     expect(contrast(colours['--ink-soft']!, paper)).toBeGreaterThanOrEqual(readableContrast);
     expect(contrast(colours['--focus']!, paper)).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe('room for a scene', () => {
+  it.each([[1440, 780], [768, 860], [390, 640]])('is left around the book at %i by %i', (width, height) => {
+    const plain = bookGeometry(width, height, defaultSettings);
+    const scenic = bookGeometry(width, height, defaultSettings, true);
+    expect(scenic.pageHeight).toBeLessThan(plain.pageHeight);
+    expect(width - scenic.pageWidth * scenic.pagesPerSpread).toBeGreaterThanOrEqual(width * 0.12 - 2);
+    expect(scenic.contentHeight % scenic.line).toBe(0);
   });
 });

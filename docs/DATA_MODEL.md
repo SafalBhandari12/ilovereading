@@ -38,7 +38,7 @@ The database `reader-library` has version 3 since M4. That version prepares ever
 | annotations | id | bookId | Annotation | M2 highlights, M5 notes and bookmarks |
 | positions | bookId | | ReadingPosition | M2 |
 | preferences | id | | Preferences (`reader`), BookPreferences (`book:<id>`) | M4 |
-| assets | id | bookId | Small files. `text:<bookId>` is a copy of the finished text that is safe to delete. A cover belongs to its book | M4 text, M5 covers |
+| assets | id | bookId | Small files. `text:<bookId>` is a copy of the finished text that is safe to delete. A cover belongs to its book, an own picture or sound to a scene | M4 text, M5 covers, M6 scenes |
 | details | bookId | | Book: what people change, such as title, author, status, collections and tags | M5 |
 | collections | id | | Collection | M5 |
 | tags | id | key, unique | Tag | M5 |

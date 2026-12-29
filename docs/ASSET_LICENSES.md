@@ -15,13 +15,22 @@ Checked on 2026-12-24 against the packages in `node_modules`, the production bui
 | Foxit fonts | from pdfjs-dist 6.5.438 | BSD 3-Clause, from PDFium | `standard_fonts/LICENSE_FOXIT` in the package | `Foxit*.pfb`, replace standard fonts that a file does not contain |
 | tesseract.js | 7.0.0 | Apache-2.0 | [naptha/tesseract.js](https://github.com/naptha/tesseract.js) | Worker, notices in `licenses/ocr/` |
 | tesseract.js-core | 7.0.0 | Apache-2.0 | [naptha/tesseract.js-core](https://github.com/naptha/tesseract.js-core) | Scalar and SIMD LSTM cores, notices in `licenses/ocr/` |
+| zlibjs | 0.3.1 | MIT | [imaya/zlib.js](https://github.com/imaya/zlib.js) | In the worker of tesseract.js, named in `worker.min.js.LICENSE.txt` |
+| regenerator-runtime | 0.13.11 | MIT | [facebook/regenerator](https://github.com/facebook/regenerator) | Same |
+| bmp-js | 0.1.0 | MIT | [shaozilee/bmp-js](https://github.com/shaozilee/bmp-js) | In the worker of tesseract.js, notice in `licenses/ocr/NOTICE.txt` |
+| idb-keyval | 6.3.0 | Apache-2.0 | [jakearchibald/idb-keyval](https://github.com/jakearchibald/idb-keyval) | Same as bmp-js |
+| wasm-feature-detect | 1.10.1 | Apache-2.0 | [GoogleChromeLabs/wasm-feature-detect](https://github.com/GoogleChromeLabs/wasm-feature-detect) | Same as bmp-js |
 | @tesseract.js-data/eng, `4.0.0_best_int` | 1.0.0 | Package metadata says MIT, no licence file in the package. The upstream model is Apache-2.0 | [naptha/tessdata](https://github.com/naptha/tessdata), [tessdata_best LICENSE](https://github.com/tesseract-ocr/tessdata_best/blob/main/LICENSE) | English model |
 | react, react-dom | 19.3.1 | MIT | [react/react](https://github.com/react/react) | Main bundle |
 | scheduler (through react-dom) | 0.28.0 | MIT | [react/react](https://github.com/react/react) | Main bundle |
 | hash-wasm | 4.13.0 | MIT | [Daninet/hash-wasm](https://github.com/Daninet/hash-wasm) | Storage import worker |
 | DejaVu Sans, as a picture in the scan fixtures | 2.37 | Bitstream Vera licence, DejaVu changes public domain | [dejavu-fonts](https://dejavu-fonts.github.io/), [text](../fixtures/DEJAVU-LICENSE.txt) | Rendered text inside sample PDFs. No font file |
 
-The build writes the licence texts of react, react-dom, scheduler, hash-wasm, pdfjs-dist and the five PDF.js parts above to `licenses/THIRD-PARTY.txt`. Every view links to it as "Open-source licences" and to the OCR notice as "Text recognition licences". Both are saved for offline use. The list of packages in `apps/web/build/offline-bundle.ts` is kept by hand, so add a package there when the app starts to bundle it.
+The build writes the licence texts of react, react-dom, scheduler, hash-wasm, pdfjs-dist and the five PDF.js parts above to `licenses/THIRD-PARTY.txt`. Every view links to it as "Open-source licences" and to the OCR notice as "Text recognition licences". Both are saved for offline use. The list of packages in `apps/web/build/notices.ts` is kept by hand, so add a package there when the app starts to bundle it.
+
+tesseract.js also names packages for Node.js and for installing it: is-url 1.2.4, node-fetch 2.7.0, whatwg-url 5.0.0 and opencollective-postinstall 2.0.3 (all MIT), tr46 0.0.3 (MIT) and webidl-conversions 3.0.1 (BSD-2-Clause). No trace of them was found in the build on 2026-12-27.
+
+Tools that build and test the app are not part of it. `lightningcss` is under MPL-2.0 and `minimatch` under BlueOak-1.0.0, the others under MIT, Apache-2.0, BSD or ISC.
 
 `page-flip` 2.0.7 (MIT) was tried for the page turn, rejected and removed, see [ADR 0007](adr/0007-pagination-and-page-turn.md). It is not a dependency and not in the build.
 
@@ -49,6 +58,57 @@ The published files were not rebuilt from source, so nobody has shown that they 
 1. **Two parts of the OCR core are unverified.** See the table above. A rebuild from source would settle them.
 2. **Liberation Sans is not shipped.** PDF.js includes these four files under **GPL v2 with a font exception**. Without them a file that names Helvetica or Arial but does not contain it is drawn in a system font, so its picture can look slightly different. The text is not affected. The owner should decide whether to ship them. The QuickJS interpreter and the `iccs` profiles are not shipped either, because the reader does not ask for them.
 3. **The English model has two licence statements.** Treat it as Apache-2.0, as the notice already does, and ask upstream to add a licence file.
+
+## Own icons, pictures and sounds
+
+Origin as written down by their makers in [environments.md](agents/environments.md) and [onboarding-and-landing.md](agents/onboarding-and-landing.md), and in the scripts. All were made for this project, none was downloaded. No licence of others applies and nobody has to be named. The repository has no licence file yet, so the owner still has to choose the licence that they fall under together with the code.
+
+| What | Files | Made by | Made from |
+| --- | --- | --- | --- |
+| Icon | `icons/icon.svg` | Written by hand as SVG | Plain shapes, no letters |
+| PNG icons | the other files in `icons/` | `scripts/icons-render.mjs` | `icon.svg` only |
+| Scene pictures | `apps/web/src/scenes/art/*.webp`, 12 files | `scripts/scenes-render.mjs` with the code in `scripts/scenes-art/` | Computed. No photo, texture, font, brush, 3D model or generated image from another source |
+| Scene sounds | no files | `apps/web/src/scenes/sound/`, while the app runs | Computed. No recording and no sample |
+| Sound of a turning page | no file | `apps/web/src/reflow/turn-sound.ts`, while the app runs | Computed, as its code shows |
+| Pictures of the landing page | `apps/web/landing/pictures/` | `scripts/landing-pictures.mjs` | Screenshots of this app. The books in them come from `scripts/pictures/books.mjs`, see below |
+| Preview card | `social-card.png` | `scripts/landing-pictures.mjs` | The icon, a screenshot and words of our own |
+
+The books in the pictures are opening passages of *Pride and Prejudice* (Jane Austen), *Moby-Dick* (Herman Melville), *Alice’s Adventures in Wonderland* (Lewis Carroll), *A Christmas Carol* and *A Tale of Two Cities* (Charles Dickens). All of them are in the public domain. The passages were typed in and not compared with an edition. Their covers are drawn by the same script.
+
+The letters in the pictures and on the card are drawn with the system fonts of the computer that took them. No font file is shipped with them.
+
+## Every shipped file
+
+`node scripts/check-assets.mjs` compares this list with a finished build and fails when a file is not in it, when a line matches nothing, or when a package of the app is missing above. `[hash]` stands for the eight signs that the build adds. Add a line here before a new kind of file enters the build. "Own" means made for this project, with no material of others.
+
+<!-- shipped files -->
+| File | Origin |
+| --- | --- |
+| `index.html` | Own, landing page |
+| `{app,help,privacy,licences,404}.html` | Own |
+| `site.css` | Own |
+| `_headers` | Own |
+| `reader-lab-sw.js` | Own, offline worker with the list of files |
+| `social-card.png` | Own, drawn by `scripts/landing-pictures.mjs` |
+| `icons/{icon.svg,icon-192.png,icon-512.png,maskable-512.png,apple-touch-icon.png}` | Own, drawn by `scripts/icons-render.mjs` |
+| `fixtures/*.pdf` | Own, written by `fixtures/generate.mjs`. Some contain text drawn with DejaVu Sans |
+| `licenses/THIRD-PARTY.txt` | Licence texts, written by the build |
+| `licenses/ocr/*.txt` | Licence texts of the text recognition |
+| `dictionary/en/{LICENSE.txt,manifest.json}` | Open English WordNet, with its licence |
+| `dictionary/en/shards/*.bin` | Open English WordNet, in our file format |
+| `assets/{rain,library,forest}-{wide,tall,small}-[hash].webp` | Own, drawn by `scripts/scenes-render.mjs` |
+| `assets/midnight-{wide,tall}-[hash].webp` | Own, drawn by `scripts/scenes-render.mjs` |
+| `assets/{reader,library,original,scene,reader-phone}-{light,dark,phone}-[hash].webp` | Own, screenshots by `scripts/landing-pictures.mjs` |
+| `assets/pdfjs-6.5.438/*.bcmap` | Adobe character maps, from pdfjs-dist |
+| `assets/pdfjs-6.5.438/Foxit*.pfb` | Foxit fonts, from pdfjs-dist |
+| `assets/pdfjs-6.5.438/{openjpeg,jbig2,qcms_bg}.wasm` | OpenJPEG, PDFium decoders and qcms, from pdfjs-dist |
+| `assets/pdf.worker.min-[hash].mjs` | pdfjs-dist |
+| `assets/worker.min-[hash].js` | tesseract.js, and a small part of our own with the addresses of its files |
+| `assets/tesseract-core-{lstm,simd-lstm}.wasm-[hash].js` | tesseract.js-core |
+| `assets/eng.traineddata-[hash].bin` | @tesseract.js-data/eng |
+| `assets/*-[hash].js` | Own, with the bundled packages named above |
+| `assets/*-[hash].css` | Own |
+<!-- end of shipped files -->
 
 ## Dictionary: which dataset and why
 

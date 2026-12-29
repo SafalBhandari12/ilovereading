@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { createDictionary } from './lookup.ts';
 import type { LookupResult } from './lookup.ts';
 import { manifestSha256 } from './pack-pin.ts';
-import { createPackReader } from './pack-reader.ts';
+import { createPackReader, PackMissingError } from './pack-reader.ts';
 
 const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const sense = (definition: string) => [definition, [], []];
@@ -85,6 +85,33 @@ describe('pack states', () => {
     expect(await lookup('tree')).toEqual({ status: 'pack-damaged', word: 'tree', file: 'shards/2.bin' });
     pack.files.set('shards/2.bin', good);
     expect(await lookup('tree')).toMatchObject({ status: 'found' });
+  });
+
+  it('uses an intact saved copy without a request, and says when only a damaged one is there', async () => {
+    const pack = tinyPack();
+    const damaged = new Uint8Array([1, 2, 3]);
+    const copies = new Map<string, Uint8Array<ArrayBuffer>[]>([
+      // An older version of the app can still have its files here.
+      ['manifest.json', [damaged, pack.files.get('manifest.json')!]],
+      ['shards/2.bin', [damaged]],
+    ]);
+    const fetchFile = vi.fn<typeof fetch>().mockImplementation(async (url) => { throw new PackMissingError(String(url), 'not-saved'); });
+    const reader = createPackReader({
+      baseUrl: '/pack/', manifestSha256: pack.manifestSha256, fetchFile,
+      savedCopies: async (url) => (copies.get(url.replace('/pack/', '')) ?? []).map((bytes) => new Response(bytes)),
+    });
+    const { lookup } = createDictionary(reader);
+    expect(await lookup('tree')).toMatchObject({ status: 'pack-missing', reason: 'damaged-copy' });
+    expect(await lookup('mice')).toMatchObject({ status: 'pack-missing', reason: 'not-saved' });
+    // With a yes the damaged file is asked for again, past the cache of the browser.
+    fetchFile.mockImplementation(async (url) => new Response(pack.files.get(String(url).replace('/pack/', ''))));
+    expect(await lookup('tree')).toMatchObject({ status: 'found' });
+    expect(fetchFile).toHaveBeenLastCalledWith('/pack/shards/2.bin', expect.objectContaining({ cache: 'reload' }));
+
+    fetchFile.mockClear();
+    copies.set('shards/1.bin', [pack.files.get('shards/1.bin')!]);
+    expect(await lookup('mice')).toMatchObject({ status: 'found' });
+    expect(fetchFile).not.toHaveBeenCalled();
   });
 
   it('rejects a manifest that is not the one the app was built with', async () => {

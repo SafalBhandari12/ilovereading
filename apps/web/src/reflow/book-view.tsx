@@ -7,6 +7,7 @@ import { BookShell } from './book-shell';
 import { PasswordForm } from './password-form';
 import { ReaderState, useWholeWindow } from './reader-frame';
 import { useMessage } from './reader-hooks';
+import { useScene } from './reader-scene';
 import { readerTexts as texts } from './reader-texts';
 import { useReaderSettings } from './settings-store';
 import { useAnnotations } from './use-annotations';
@@ -36,6 +37,7 @@ export function BookView({ file, isCurrent, onClose, onReplaced }: {
   const marks = useAnnotations(file);
   const corrections = useCorrections(file.id, text?.document ?? null);
   const settings = useReaderSettings(file.id);
+  const scene = useScene();
   const [message, say] = useMessage();
   const [isDeleted, setIsDeleted] = useState(false);
 
@@ -69,7 +71,7 @@ export function BookView({ file, isCurrent, onClose, onReplaced }: {
       </ReaderState>
     );
   }
-  if (opened.phase === 'opening' || !pdf || !isShown || !settings) {
+  if (opened.phase === 'opening' || !pdf || !isShown || !settings || !scene.isLoaded) {
     return (
       <ReaderState title={title} onBack={onClose}>
         <p role="status">{pdf ? texts.arranging : texts.opening}</p>
@@ -80,7 +82,7 @@ export function BookView({ file, isCurrent, onClose, onReplaced }: {
   return (
     <BookShell
       file={file} title={title} pdf={pdf} pdfProblem={opened.problem} book={book} isCurrent={isCurrent} textState={textState}
-      mode={mode} reading={reading} marks={marks} corrections={corrections} settings={settings}
+      mode={mode} reading={reading} marks={marks} corrections={corrections} settings={settings} scene={scene}
       message={message} say={say} onClose={onClose}
     />
   );

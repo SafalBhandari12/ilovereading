@@ -12,7 +12,7 @@ import type { PageText } from './page-text';
 import type { RenderQueue } from './render-queue';
 import { buildFileText, buildStoredText, hasRecognizedText } from './text-layer';
 import { texts } from './texts';
-import type { OriginalHighlight } from './types';
+import type { OriginalHighlight, OriginalMark } from './types';
 import { useDrawing } from './use-drawing';
 
 const placeOf = (box: NormBox, rotation: number): CSSProperties => {
@@ -46,7 +46,7 @@ function useFitted<T extends { box: NormBox; text?: string | undefined }>(text: 
   ), [exact, text, marked]);
 }
 
-export function PageView({ shared: given, box, rotation, seen, distance, isDrawn, highlights: givenHighlights }: {
+export function PageView({ shared: given, box, rotation, seen, distance, isDrawn, highlights: givenHighlights, marks: givenMarks }: {
   shared: PageShared;
   box: PageBox;
   rotation: number;
@@ -55,6 +55,7 @@ export function PageView({ shared: given, box, rotation, seen, distance, isDrawn
   /** False for a page that only stays because the selection begins or ends on it. */
   isDrawn: boolean;
   highlights: readonly OriginalHighlight[];
+  marks: readonly OriginalMark[];
 }) {
   const [text, setText] = useState<PageText | null>(null);
   const { onText } = given;
@@ -64,6 +65,7 @@ export function PageView({ shared: given, box, rotation, seen, distance, isDrawn
   }, [onText]);
   const shared = useMemo(() => ({ ...given, onText: keepText }), [given, keepText]);
   const highlights = useFitted(text, givenHighlights);
+  const marks = useFitted(text, givenMarks);
   const { scroller, onHighlight } = shared;
   const { pageIndex } = box;
   const root = useRef<HTMLDivElement>(null);
@@ -110,6 +112,9 @@ export function PageView({ shared: given, box, rotation, seen, distance, isDrawn
             />
           ) : <span key={index} {...props} data-note={(isFirst && hasNote) || undefined} />;
         })}
+        {marks.map((mark, index) => (
+          <span key={index} className="original-found" data-current={mark.isCurrent || undefined} style={placeOf(mark.box, rotation)} />
+        ))}
       </div>
       <PageTextLayer shared={shared} box={box} rotation={rotation} />
       {isDrawn && <Links shared={shared} pageIndex={pageIndex} rotation={rotation} />}

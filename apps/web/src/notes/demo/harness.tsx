@@ -60,8 +60,8 @@ function MockReader({ bookId, isShown }: { bookId: string; isShown: boolean }) {
 
   useEffect(() => {
     const take = () => {
-      const locator = takePlace(bookId);
-      if (locator) setPage(locator.source[0]?.pageIndex ?? 0);
+      const place = takePlace(bookId);
+      if (place) setPage(place.locator.source[0]?.pageIndex ?? 0);
     };
     take();
     return onPlaceWanted(take);

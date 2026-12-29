@@ -5,8 +5,8 @@ import { Icon } from './reader-icons';
 import type { IconName } from './reader-icons';
 import { readerTexts as texts } from './reader-texts';
 
-export type ToolName = 'contents' | 'notes' | 'appearance' | 'about';
-export type PanelName = ToolName | 'note' | 'correct';
+export type ToolName = 'contents' | 'search' | 'notes' | 'appearance' | 'scene' | 'about';
+export type PanelName = ToolName | 'note' | 'define' | 'correct';
 
 export type Tool = { name: ToolName; label: string; short: string; hasNews?: boolean };
 

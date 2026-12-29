@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import type { Annotation } from '../apps/web/src/storage/reading';
 import {
   changeText, choose, closePanel, fixture, marks, message, openLibrary, openPanel, openPdf, openSample, original, originalStatus, pageStatus, records, selectWithMouse,
-  settled, showBook, showOriginal, shownPages, stage,
+  settled, showBook, showOriginal, showWholeBook, shownPages, stage,
 } from './reader-page';
 import { makePdf, prosePage } from './reading-pdfs';
 
@@ -66,7 +66,7 @@ test.describe('on a wide window', () => {
 
   test('one panel stands beside the book, and Escape gives the focus back', async ({ page }) => {
     await openSample(page);
-    for (const name of ['Contents', 'Notes', 'Appearance', 'About this text'] as const) {
+    for (const name of ['Contents', 'Search', 'Notes', 'Appearance', 'Scene', 'About this text'] as const) {
       const panel = await openPanel(page, name);
       await expect(page.locator('.reader-panel')).toHaveCount(1);
       const [side, book] = [(await panel.boundingBox())!, (await stage(page).boundingBox())!];
@@ -98,6 +98,23 @@ test.describe('on a wide window', () => {
     await openPanel(page, 'Contents');
     await panel.getByRole('button', { name: /Chapter One/ }).click();
     await expect(originalStatus(page)).toHaveText(/^Original page 2 of/);
+  });
+
+  test('a found word is shown at its place, with a way back', async ({ page }) => {
+    await openSample(page);
+    await page.keyboard.press('Control+f');
+    const panel = page.getByRole('region', { name: 'Search', exact: true });
+    await expect(panel.getByRole('searchbox')).toBeFocused();
+    await page.keyboard.type('harbour');
+    const found = panel.getByRole('listitem').getByRole('button').last();
+    await expect(found).toBeVisible();
+    await found.click();
+    await expect.poll(() => page.evaluate(() => {
+      const [range] = CSS.highlights.get('reader-found') ?? [];
+      return range?.toString().toLowerCase();
+    })).toBe('harbour');
+    await page.getByRole('button', { name: /^Back to page 1$/ }).click();
+    await expect(pageStatus(page)).toContainText('Pages 1–2');
   });
 
   test('a highlight that was chosen is shown at its place, with a way back', async ({ page }) => {
@@ -203,8 +220,18 @@ test.describe('on a wide window', () => {
     expect(await records(page, 'annotations')).toEqual([]);
   });
 
-  test('a passage can be corrected', async ({ page }) => {
+  test('a word can be looked up, and a passage corrected and put back', async ({ page }) => {
     await openSample(page);
+    await selectWithMouse(page, 'lamps', 'lamps');
+    await page.getByRole('button', { name: 'Define' }).click();
+    const card = page.getByRole('region', { name: 'lamps', exact: true });
+    await expect(card).toContainText('dictionary');
+    await expect(card.getByRole('button', { name: 'Close', exact: true })).toHaveCount(1);
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    await expect(stage(page)).toBeFocused();
+    await settled(page);
+
     await selectWithMouse(page, 'counted', 'counted');
     await page.getByRole('button', { name: 'Correct text' }).click();
     const form = page.getByRole('region', { name: 'Correct text' });
@@ -347,6 +374,31 @@ test.describe('on a wide window', () => {
     await expect(form).toHaveCount(0);
     expect(await records<Annotation>(page, 'annotations')).toMatchObject([{ color: 'green', note: 'Remember this street.' }]);
   });
+
+  test('a scene leaves room around the book, keeps the place and goes when it is switched off', async ({ page }) => {
+    await openSample(page);
+    for (let turn = 0; turn < 2; turn += 1) await page.getByRole('button', { name: 'Next' }).click();
+    await expect(turning(page)).toHaveCount(0);
+    const book = page.locator('.reflow-book');
+    const before = (await book.boundingBox())!;
+    const words = (await shownPages(page).first().locator('[data-block-id]').first().innerText()).slice(0, 20);
+    let panel = await openPanel(page, 'Scene');
+    await panel.getByRole('radio', { name: /Rainy evening/ }).check({ force: true });
+    await expect(stage(page)).toHaveAttribute('data-scene', 'true');
+    await closePanel(panel);
+    const after = (await book.boundingBox())!;
+    const area = (await stage(page).boundingBox())!;
+    expect(after.height).toBeLessThan(before.height);
+    expect(after.y - area.y).toBeGreaterThan(30);
+    expect(after.x - area.x).toBeGreaterThan(100);
+    await expect(shownPages(page).filter({ hasText: words }).first()).toBeVisible();
+
+    await page.reload();
+    await expect(stage(page)).toHaveAttribute('data-scene', 'true');
+    panel = await openPanel(page, 'Scene');
+    await panel.getByRole('radio', { name: 'None', exact: true }).first().check({ force: true });
+    await expect(stage(page)).not.toHaveAttribute('data-scene');
+  });
 });
 
 test.describe('on a phone', () => {
@@ -453,6 +505,17 @@ test('the bar and the panels work in the original view as well', async ({ page }
   await expect(original(page).locator('.original-highlight').first()).toBeInViewport();
   await page.keyboard.press('Escape');
   await expect(tools(page).getByRole('button', { name: 'Notes (2)' })).toBeFocused();
+
+  // Picture and light belong to the book view. The panel says so, instead of doing nothing.
+  const hint = page.getByText('The original pages are shown without picture and light.');
+  const scenes = await openPanel(page, 'Scene');
+  await expect(hint).toBeVisible();
+  await scenes.getByRole('radio', { name: /Rainy evening/ }).check({ force: true });
+  await expect(scenes.getByRole('radio', { name: /Rainy evening/ })).toBeChecked();
+  await expect(page.locator('.scene-backdrop')).toBeHidden();
+  await page.getByRole('button', { name: 'Book', exact: true }).click();
+  await expect(page.locator('.scene-backdrop')).toBeVisible();
+  await expect(hint).toHaveCount(0);
 });
 
 test('a book that is better in the original opens there, says why, and can be read as a book all the same', async ({ page }) => {
@@ -543,6 +606,114 @@ test('what is typed in a book that is not stored is there again after its panel 
   await openPanel(page, 'Notes');
   await panel.getByRole('button', { name: /^Edit/ }).click();
   await expect(text).toHaveValue('An hour of thoughts, and one more');
+});
+
+test.describe('a search result on the original pages', () => {
+  const found = (page: Page) => original(page).locator('.original-found');
+  const searchPanel = (page: Page) => page.getByRole('region', { name: 'Search', exact: true });
+  const results = (page: Page) => searchPanel(page).getByRole('listitem').getByRole('button');
+
+  /** One mark, in sight, and on these words of that page. */
+  async function expectMarked(page: Page, pageNumber: number, word: string) {
+    await expect(found(page)).toHaveCount(1);
+    await expect(found(page)).toBeInViewport({ ratio: 1 });
+    const sheet = original(page).getByRole('region', { name: `Page ${pageNumber}`, exact: true });
+    await expect(sheet.locator('.original-found')).toHaveCount(1);
+    // Pixels between the ends of the mark and those of the nearest such word.
+    await expect.poll(() => sheet.evaluate((element, word) => {
+      const mark = element.querySelector('.original-found')!.getBoundingClientRect();
+      const walker = document.createTreeWalker(element.querySelector('.original-text')!, NodeFilter.SHOW_TEXT);
+      let nearest = Infinity;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const text = node.textContent!.toLowerCase();
+        for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+          const range = document.createRange();
+          range.setStart(node, at);
+          range.setEnd(node, at + word.length);
+          const box = range.getBoundingClientRect();
+          const isOnLine = mark.top < (box.top + box.bottom) / 2 && mark.bottom > (box.top + box.bottom) / 2;
+          if (isOnLine) nearest = Math.min(nearest, Math.max(Math.abs(mark.left - box.left), Math.abs(mark.right - box.right)));
+        }
+      }
+      return nearest;
+    }, word)).toBeLessThan(6);
+  }
+
+  test('is in sight and marked, until another one is chosen or the search is closed', async ({ page }) => {
+    await openSample(page);
+    await showOriginal(page);
+    await page.keyboard.press('Control+f');
+    await expect(searchPanel(page).getByRole('searchbox')).toBeFocused();
+    await page.keyboard.type('harbour');
+    await expect(results(page)).toHaveCount(4);
+    await results(page).last().click();
+    await expectMarked(page, 10, 'harbour');
+    await results(page).first().click();
+    await expectMarked(page, 2, 'harbour');
+    // Looking around does not end the search.
+    await original(page).getByRole('button', { name: 'Next' }).click();
+    await original(page).getByRole('button', { name: 'Next' }).click();
+    await expect(originalStatus(page)).toHaveText(/^Original page 4 /);
+    await results(page).first().click();
+    await expectMarked(page, 2, 'harbour');
+    await closePanel(searchPanel(page));
+    await expect(found(page)).toHaveCount(0);
+    await expect(originalStatus(page)).toHaveText(/^Original page 2 /);
+
+    // A chapter is a place, not a result.
+    const contents = await openPanel(page, 'Contents');
+    await contents.getByRole('button', { name: /Chapter Two/ }).click();
+    await expect(originalStatus(page)).not.toHaveText(/^Original page 2 /);
+    await expect(found(page)).toHaveCount(0);
+  });
+
+  test('is marked on a scan whose text was recognized', async ({ page }) => {
+    test.setTimeout(120_000);
+    await openLibrary(page);
+    await openPdf(page, fixture('mixed-scan.pdf'));
+    await showBook(page, 60_000);
+    await showWholeBook(page);
+    await showOriginal(page);
+    await openPanel(page, 'Search');
+    await searchPanel(page).getByRole('searchbox').fill('calm');
+    await expect(results(page)).toHaveCount(2);
+    await results(page).first().click();
+    const pageNumber = Number(/page (\d+)/.exec(await originalStatus(page).innerText())![1]);
+    await expect(original(page).getByRole('region', { name: `Page ${pageNumber}`, exact: true }).locator('.original-text')).toHaveAttribute('data-origin', 'stored');
+    await expectMarked(page, pageNumber, 'calm');
+  });
+
+  test('comes from the search in all books too, and goes when its page is left', async ({ page }) => {
+    await openSample(page);
+    await showOriginal(page);
+    await page.getByRole('button', { name: 'Back to library' }).click();
+    await page.getByRole('searchbox', { name: 'Search books' }).fill('lantern');
+    const inside = page.getByRole('region', { name: 'Inside your books' });
+    await expect(page.getByText('No title, author, tag or collection matches.')).toBeVisible();
+    // Even below the list of files that were just added.
+    await expect(inside.getByText(/results? in 1 book$/)).toBeInViewport({ ratio: 1 });
+    // The chapter stands under the words, not beside them.
+    const starts = await inside.locator('.search-hit').first().evaluate((hit) => [...hit.children].map((each) => Math.round(each.getBoundingClientRect().left)));
+    expect(starts).toEqual([starts[0], starts[0]]);
+    await inside.getByRole('listitem').getByRole('button').first().click();
+    await expectMarked(page, 10, 'lantern');
+    for (let turn = 0; turn < 2; turn += 1) await original(page).getByRole('button', { name: 'Next' }).click();
+    await expect(originalStatus(page)).toHaveText(/^Original page 12 /);
+    await expect(found(page)).toHaveCount(0);
+  });
+
+  test('stays when the panel makes room for it on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await openSample(page);
+    await showOriginal(page);
+    await openPanel(page, 'Search');
+    await searchPanel(page).getByRole('searchbox').fill('lantern');
+    await results(page).first().click();
+    await expect(searchPanel(page)).toHaveCount(0);
+    await expectMarked(page, 10, 'lantern');
+    await closePanel(await openPanel(page, 'Search'));
+    await expect(found(page)).toHaveCount(0);
+  });
 });
 
 test('reading is recorded only while the book is shown', async ({ page }) => {

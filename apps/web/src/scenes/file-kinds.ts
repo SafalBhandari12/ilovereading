@@ -75,3 +75,19 @@ export function readPictureHeader(bytes: Uint8Array): PictureHeader {
   }
   throw new FileProblem('This is not a picture that can be used here. Choose a JPEG, PNG, WebP or AVIF file.');
 }
+
+/** Finds the type of an audio file from its first bytes. */
+export function readSoundType(bytes: Uint8Array): string {
+  const start = ascii(bytes, 0, 4);
+  if (start.startsWith('ID3')) return 'audio/mpeg';
+  if (start === 'RIFF' && ascii(bytes, 8, 4) === 'WAVE') return 'audio/wav';
+  if (start === 'OggS') return 'audio/ogg';
+  if (start === 'fLaC') return 'audio/flac';
+  if (start === '\x1aE\xdf\xa3') return 'audio/webm';
+  if (ascii(bytes, 4, 4) === 'ftyp' && !/avif|avis|hei|mif1/.test(ascii(bytes, 8, 32))) return 'audio/mp4';
+  if (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xf6) === 0xf0) return 'audio/aac';
+  // An MPEG frame: sync bits, a real layer, a real bit rate and a real sample rate.
+  const [, second = 0, third = 0] = bytes;
+  if (bytes[0] === 0xff && (second & 0xe0) === 0xe0 && (second & 0x06) !== 0 && (third & 0xf0) !== 0xf0 && (third & 0x0c) !== 0x0c) return 'audio/mpeg';
+  throw new FileProblem('This is not a sound that can be used here. Choose an MP3, M4A, WAV, OGG or FLAC file.');
+}

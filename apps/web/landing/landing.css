@@ -1,0 +1,129 @@
+.hero {
+  display: grid;
+  justify-items: center;
+  padding-block: clamp(2rem, 6vw, 4.5rem) 0;
+  text-align: center;
+}
+
+.hero h1 {
+  max-inline-size: 18ch;
+  margin: 0;
+  font: 600 clamp(2.375rem, 1.4rem + 4.4vw, 4.25rem) / 1.08 var(--font-book);
+  letter-spacing: -.02em;
+  text-wrap: balance;
+}
+
+.hero > p {
+  max-inline-size: 38rem;
+  margin: 1.25rem 0 1.75rem;
+  color: var(--text-muted);
+  font-size: clamp(1.0625rem, 1rem + .4vw, 1.25rem);
+  text-wrap: pretty;
+}
+
+.hero > .hero-note {
+  margin: .875rem 0 0;
+  font-size: .9375rem;
+}
+
+.picture {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: .875rem;
+  background: var(--surface-raised);
+  box-shadow: 0 1.5rem 4rem light-dark(rgb(20 30 28 / .14), rgb(0 0 0 / .5));
+}
+
+.picture img {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+}
+
+.hero .picture {
+  inline-size: 100%;
+  margin-block-start: clamp(2rem, 5vw, 3.5rem);
+}
+
+.show {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 8fr);
+  align-items: center;
+  gap: 1.5rem clamp(2rem, 5vw, 4.5rem);
+  margin-block-start: clamp(4rem, 10vw, 7.5rem);
+}
+
+.show h2,
+.facts h2,
+.last h2 {
+  margin: 0 0 .75rem;
+  font: 600 clamp(1.625rem, 1.3rem + 1.4vw, 2.25rem) / 1.2 var(--font-book);
+  letter-spacing: -.01em;
+  text-wrap: balance;
+}
+
+.show p {
+  max-inline-size: 30rem;
+  margin: .75rem 0 0;
+  color: var(--text-muted);
+  text-wrap: pretty;
+}
+
+.show-turned > .picture {
+  order: -1;
+}
+
+.show-turned {
+  grid-template-columns: minmax(0, 8fr) minmax(0, 5fr);
+}
+
+.show-tall > .picture {
+  justify-self: center;
+  inline-size: min(100%, 19rem);
+}
+
+.show-tall {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem clamp(2rem, 6vw, 5rem);
+  margin-block-start: clamp(4rem, 10vw, 7.5rem);
+  padding: clamp(1.5rem, 5vw, 3.5rem);
+  border-radius: .875rem;
+  background: var(--accent-soft);
+}
+
+.facts ul {
+  margin: 1rem 0 0;
+  padding-inline-start: 1.125rem;
+}
+
+.facts li + li {
+  margin-block-start: .625rem;
+}
+
+.last {
+  margin-block-start: clamp(4rem, 9vw, 6.5rem);
+  text-align: center;
+}
+
+.last p {
+  margin: 0 0 1.5rem;
+  color: var(--text-muted);
+}
+
+@media (max-width: 48rem) {
+  .show,
+  .facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* On a phone the words always come before their picture. */
+  .show-turned > .picture {
+    order: 0;
+  }
+}

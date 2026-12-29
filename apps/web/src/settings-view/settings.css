@@ -164,6 +164,10 @@
   background: linear-gradient(115deg, #d3d9d6 28%, #32373a 29%);
 }
 
+.settings-reading {
+  min-block-size: 40rem;
+}
+
 .settings-bar {
   display: flex;
   gap: 2px;
@@ -205,7 +209,7 @@
   font-size: var(--text-small);
 }
 
-.settings-content ul:not([class]) {
+.settings-content ul:not([class]):not(.packs ul) {
   padding-inline-start: 1.25rem;
 }
 
@@ -241,4 +245,9 @@
   .settings-content > section {
     padding: var(--space-4);
   }
+}
+
+/* Groups of the reader's settings. In the reader their panel sets the distances. */
+.settings-reading .reader-group {
+  margin-block: 0 var(--space-4);
 }
