@@ -18,6 +18,9 @@ export type StorageErrorCode =
   | 'blocked'
   | 'newer'
   | 'unavailable'
+  | 'no-name'
+  | 'name-taken'
+  | 'group-gone'
   | 'io';
 
 type Explanation = string | ((name: string) => string);
@@ -38,10 +41,13 @@ const explanations: Record<StorageErrorCode, Explanation> = {
   busy: (name) => `Another tab is already working on ${name}.`,
   replaced: (name) => `The stored copy of ${name} was repaired, so this step stopped. Open the book again.`,
   deleted: (name) => `${name} was deleted from this device, so nothing more can be saved for it.`,
-  'note-gone': 'It was deleted, perhaps in another tab.',
+  'note-gone': 'It was deleted, perhaps in another tab. Copy your text from here if you still need it.',
   blocked: 'Another tab still uses an older version of this app. Close that tab to go on here.',
   newer: 'The stored books were saved by a newer version of this app. Reload this page to get it. Nothing was changed.',
   unavailable: 'This browser does not let the app store files here. Private browsing can cause this.',
+  'no-name': 'Type a name first.',
+  'name-taken': 'This name is already in use. Choose another one.',
+  'group-gone': 'This was deleted in another tab, so nothing was changed.',
   io: 'The browser could not finish this step. Try again.',
 };
 

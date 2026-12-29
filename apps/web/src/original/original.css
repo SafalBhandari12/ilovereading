@@ -222,6 +222,17 @@
   background: rgb(255 226 122 / .4);
 }
 
+.original-highlight[data-note]::after {
+  content: '';
+  position: absolute;
+  inset-block-start: -.3rem;
+  inset-inline-end: -.3rem;
+  inline-size: .55rem;
+  block-size: .55rem;
+  border-radius: 50%;
+  background: #8a5a00;
+}
+
 /* The text over the picture. PDF.js writes its sizes and turns into these variables. */
 
 .original-text {

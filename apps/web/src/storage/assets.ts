@@ -13,6 +13,7 @@ export const bytesOf = async (blob: Blob): Promise<FileBytes> => ({ bytes: await
 
 /** Other fields of the record stay on it. */
 export function openAsset(stored: StoredAsset): Asset {
+  if ('blob' in stored) return stored;
   const { bytes, type, ...asset } = stored;
   return { ...asset, blob: new Blob([bytes], { type }) };
 }

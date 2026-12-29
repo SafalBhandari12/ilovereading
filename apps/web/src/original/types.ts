@@ -10,6 +10,7 @@ export type OriginalHighlight = {
   color?: HighlightColor | undefined;
   /** The highlighted words, for people who cannot see the page. The box is also fitted to them. */
   text?: string | undefined;
+  hasNote?: boolean | undefined;
 };
 
 /** Somewhere to go. The box is brought into sight. */
@@ -54,6 +55,8 @@ export type OriginalViewProps = {
   onTap?: (() => void) | undefined;
   /** The page previews were opened or closed. */
   onPreviews?: ((isOpen: boolean) => void) | undefined;
+  /** The pages on screen, for the reading time. Only called when they change. */
+  onPagesShown?: ((pages: readonly number[]) => void) | undefined;
   /** What the view starts with. Later changes of this prop are ignored. */
   settings?: OriginalSettings | undefined;
   onSettings?: ((settings: OriginalSettings) => void) | undefined;

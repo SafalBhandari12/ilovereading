@@ -19,6 +19,7 @@
 | `onSelection(locator, rect, byKeyboard)` | `byKeyboard` is true after Enter. The menu should then take the focus. |
 | `highlights[].text` | With the words the box is fitted to them. Without, it is drawn as given. |
 | `onTap` | A click or tap that did nothing else. A click on a highlight, a link or a button is none. |
+| `onPagesShown(pages)` | Called when other pages are on screen, for the reading time. |
 | `settings` | Only read at the start. `onSettings` tells about changes. |
 
 The view fills its parent, which needs a height. In the reader its bars can lie over the pages (`reader-shell.css`). `use-viewport.ts` measures how much they cover and `layout.ts` adds as much empty room at both ends, see `rest` of `ViewLayout`. Bars beside the pages cover nothing.

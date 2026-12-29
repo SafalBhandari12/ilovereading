@@ -36,7 +36,7 @@ type Built = {
  * Prepares the text of an open book in the background, or loads it when that was done before. While a long
  * book is read for the first time, the pages so far become a text of their own, see `soFar` of the text.
  */
-export function useBookText(file: BookFile, pdf: PDFDocumentProxy | null, password: string | undefined, retriesFirst: boolean) {
+export function useBookText(file: BookFile, pdf: PDFDocumentProxy | null, password: string | undefined) {
   const [text, setText] = useState<BookText | null>(null);
   /** Changes when the text is replaced by a newer one. */
   const [textVersion, setTextVersion] = useState(0);
@@ -44,7 +44,7 @@ export function useBookText(file: BookFile, pdf: PDFDocumentProxy | null, passwo
   const [newer, setNewer] = useState<BookText | null>(null);
   const [status, setStatus] = useState<TextStatus | null>(null);
   const [preparation, setPreparation] = useState<Preparation>({ phase: 'checking' });
-  const [run, setRun] = useState({ count: 0, retry: retriesFirst });
+  const [run, setRun] = useState({ count: 0, retry: false });
   const reading = useRef<AbortController>(undefined);
   const built = useRef<Built | null>(null);
   // The PDF is opened again from time to time, which must not start the work over.

@@ -5,22 +5,23 @@ import { Icon } from './reader-icons';
 import type { IconName } from './reader-icons';
 import { readerTexts as texts } from './reader-texts';
 
-export type ToolName = 'contents' | 'highlights' | 'appearance' | 'about';
+export type ToolName = 'contents' | 'notes' | 'appearance' | 'about';
+export type PanelName = ToolName | 'note' | 'correct';
 
 export type Tool = { name: ToolName; label: string; short: string; hasNews?: boolean };
 
-function IconButton({ icon, label, ...props }: {
-  icon: IconName; label: string; onClick: () => void; 'aria-pressed'?: boolean; disabled?: boolean;
+function IconButton({ icon, label, isFilled = false, ...props }: {
+  icon: IconName; label: string; isFilled?: boolean; onClick: () => void; 'aria-pressed'?: boolean; disabled?: boolean;
 }) {
   return (
     <ActionButton className="reader-button" aria-label={label} title={label} {...props}>
-      <Icon name={icon} />
+      <Icon name={icon} isFilled={isFilled} />
     </ActionButton>
   );
 }
 
 /** The bar at the top. On a phone its tools stand at the lower edge, where a thumb reaches them. */
-export function ReaderToolbar({ title, onBack, mode, isTextReady, onMode, tools, panel, onPanel, buttons, fullscreen }: {
+export function ReaderToolbar({ title, onBack, mode, isTextReady, onMode, tools, panel, onPanel, buttons, bookmark, fullscreen }: {
   title: string;
   onBack: () => void;
   /** Null while there is nothing to switch. */
@@ -28,16 +29,17 @@ export function ReaderToolbar({ title, onBack, mode, isTextReady, onMode, tools,
   isTextReady: boolean;
   onMode: (mode: ReadingMode) => void;
   tools: readonly Tool[];
-  panel: ToolName | null;
+  panel: PanelName | null;
   onPanel: (name: ToolName) => void;
   /** The focus goes back to them when their panel closes. */
-  buttons: RefObject<Partial<Record<ToolName, HTMLButtonElement | null>>>;
+  buttons: RefObject<Partial<Record<PanelName, HTMLButtonElement | null>>>;
+  bookmark: { isSet: boolean; onToggle: () => void } | null;
   fullscreen: { isOn: boolean; onToggle: () => void } | null;
 }) {
   return (
     <div className="reader-bar">
       <header className="reader-top">
-        <IconButton icon="back" label={texts.toBooks} onClick={onBack} />
+        <IconButton icon="back" label={texts.toLibrary} onClick={onBack} />
         <h2 className="reader-title" title={title}>{title}</h2>
         {mode && (
           <div className="reader-switch" role="group" aria-label={texts.bookView}>
@@ -49,6 +51,12 @@ export function ReaderToolbar({ title, onBack, mode, isTextReady, onMode, tools,
               {texts.book}
             </ActionButton>
           </div>
+        )}
+        {bookmark && (
+          <IconButton
+            icon="bookmark" isFilled={bookmark.isSet} aria-pressed={bookmark.isSet}
+            label={bookmark.isSet ? texts.removeBookmark : texts.addBookmark} onClick={bookmark.onToggle}
+          />
         )}
         {fullscreen && (
           <IconButton

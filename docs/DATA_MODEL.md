@@ -28,7 +28,7 @@ Proposed logical schema; engineering implementation may refine field names while
 Use DB indexes on fingerprint, lastOpened, title/author normalized, state, tag/collection associations, bookID for annotations and sessions. Search indexes derived and rebuildable; no network. Metadata edits must not modify source fingerprint. Deleting book cleans owned refs after transactions, retains shared assets only while referenced. No password or permanent remote credentials in DB.
 
 ## Stores of version 3
-The database `reader-library` has version 3 since M4. That version prepares every planned store in one step, because each new version has to wait until all older tabs are closed. M5 to M8 only fill what is there. A later version of the database is refused and not touched.
+The database `reader-library` has version 3 since M4. That version prepares every planned store in one step, because each new version has to wait until all older tabs are closed. The later milestones only fill what is there. A later version of the database is refused and not touched.
 
 | Store | Key | Index | Record above | Filled in |
 |---|---|---|---|---|
@@ -38,7 +38,7 @@ The database `reader-library` has version 3 since M4. That version prepares ever
 | annotations | id | bookId | Annotation | M2 highlights, M5 notes and bookmarks |
 | positions | bookId | | ReadingPosition | M2 |
 | preferences | id | | Preferences (`reader`), BookPreferences (`book:<id>`) | M4 |
-| assets | id | bookId | Small files. In M4 only `text:<bookId>`, a copy of the finished text that is safe to delete | M4 |
+| assets | id | bookId | Small files. `text:<bookId>` is a copy of the finished text that is safe to delete. A cover belongs to its book | M4 text, M5 covers |
 | details | bookId | | Book: what people change, such as title, author, status, collections and tags | M5 |
 | collections | id | | Collection | M5 |
 | tags | id | key, unique | Tag | M5 |
@@ -47,9 +47,9 @@ The database `reader-library` has version 3 since M4. That version prepares ever
 | corrections | id | bookId | Corrected text of a ContentBlock | M5 |
 | search | bookId, part | | Search index, can be built again | M6 |
 | backups | id | | BackupHistory | M7 |
-| drafts | id | | FeedbackDraft | M8 |
+| drafts | id | | Names of files that wait to be added, FeedbackDraft | M5 files, M8 feedback |
 
-Deleting a book clears its records in every store in one transaction, also in those that are still empty (`deleteBookData` in `storage/library-db.ts`). Whoever adds a store with something about a book adds it to `bookStores` there.
+Deleting a book clears its records in every store in one transaction, also in those that nothing fills yet (`deleteBookData` in `storage/library-db.ts`). Whoever adds a store with something about a book adds it to `bookStores` there.
 
 ## Block format (illustrative JSON)
 ```json

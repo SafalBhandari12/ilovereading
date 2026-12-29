@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { serveOriginalDemo } from '../apps/web/src/original/demo/serve.ts';
 import { nestedPdf } from './hostile-pdfs';
-import { chooser, fixture, hasInk, marks as bookMarks, selectWithMouse, showBook, showOriginal, showWholeBook } from './reader-page';
+import { fixture, hasInk, marks as bookMarks, openLibrary, openPdf, selectWithMouse, showBook, showOriginal, showWholeBook } from './reader-page';
 import { writePdf } from './reflow-pdf';
 
 // The original pages on their own demo page, with everything a reader can connect.
@@ -713,8 +713,8 @@ test.describe('in the reader', () => {
   test.beforeEach(async ({ page }) => {
     // Missing when only the demo page was built.
     test.skip(!(await page.request.get('/app')).ok(), 'needs the built app');
-    await page.goto('/app#reader');
-    await chooser(page).setInputFiles(fixture('two-column.pdf'));
+    await openLibrary(page);
+    await openPdf(page, fixture('two-column.pdf'));
     await showBook(page);
     await showWholeBook(page);
   });

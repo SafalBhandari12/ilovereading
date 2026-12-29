@@ -7,7 +7,6 @@ import { hasLocks, ifFree, importLock, looksAbandoned } from './locks';
 import { reachableStores, stores } from './stores';
 
 export type BookHealth = 'ok' | 'missing' | 'damaged' | 'unknown';
-export type LibraryEntry = { book: StoredBook; health: BookHealth };
 export type Recovery = { discarded: string[]; finished: string[] };
 
 export async function bookHealth(book: StoredBook): Promise<BookHealth> {
@@ -18,11 +17,6 @@ export async function bookHealth(book: StoredBook): Promise<BookHealth> {
   } catch {
     return 'unknown';
   }
-}
-
-export async function listLibrary(): Promise<LibraryEntry[]> {
-  const { books } = await readJournal();
-  return Promise.all(books.map(async (book) => ({ book, health: await bookHealth(book) })));
 }
 
 async function settleImport({ id }: PendingImport, recovery: Recovery) {

@@ -16,6 +16,7 @@
   --shade: .2;
   --cast: .3;
   --leaf-edge: #b9b09c;
+  --ribbon: #a8392f;
   /* Fibres of paper, drawn by the browser. Grey and nearly clear, so that no letter loses contrast. */
   --fibres: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .7' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .36 .5 .5 0 0 -.38'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23a)' opacity='.5'/%3E%3C/svg%3E");
 }
@@ -53,6 +54,7 @@
   --cast: .6;
   --leaf-edge: #75767c;
   --picture: #dcd8ce;
+  --ribbon: #c0564b;
   --fibres: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='260' height='260'%3E%3Cfilter id='a' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.55 .7' numOctaves='4' seed='7' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .5 0 0 0 0 .45 0 0 0 0 .36 .5 .5 0 0 -.38'/%3E%3C/filter%3E%3Crect width='260' height='260' filter='url(%23a)' opacity='.28'/%3E%3C/svg%3E");
 }
 
@@ -273,6 +275,25 @@
   font-variant-numeric: tabular-nums;
   text-align: center;
   user-select: none;
+}
+
+.reflow-ribbon {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 1.1rem;
+  inline-size: .8rem;
+  block-size: 1.9rem;
+  background: var(--ribbon);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
+  pointer-events: none;
+}
+
+.reflow-page[data-side='left'] .reflow-ribbon {
+  inset-inline: 1.1rem auto;
+}
+
+.reflow-book[data-spread='1'] .reflow-page .reflow-ribbon {
+  inset-inline: auto 1.1rem;
 }
 
 .reflow-empty {
@@ -580,8 +601,19 @@
   background: var(--mark-pink);
 }
 
+/* A line below the words, so that a note does not depend on telling colours apart. */
+.reflow-text mark[data-note] {
+  text-decoration: underline 2px;
+  text-decoration-color: color-mix(in srgb, currentcolor 60%, transparent);
+  text-underline-offset: .22em;
+}
+
 ::highlight(reader-found) {
   background-color: rgb(from var(--focus) r g b / .32);
+}
+
+::highlight(reader-held) {
+  background-color: rgb(from var(--focus) r g b / .22);
 }
 
 /* Source pictures */
@@ -745,6 +777,11 @@
     forced-color-adjust: none;
     border-block: 1px solid CanvasText;
     background: repeating-linear-gradient(to right, CanvasText 0 1px, Canvas 1px 3px);
+  }
+
+  .reflow-ribbon {
+    forced-color-adjust: none;
+    background: Highlight;
   }
 
   .reflow-page::before,

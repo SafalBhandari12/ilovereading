@@ -130,7 +130,7 @@ export async function deleteBookData(transaction: IDBTransaction, bookId: string
     for (const key of await result(store.index('bookId').getAllKeys(bookId))) store.delete(key);
   }
   transaction.objectStore('preferences').delete(bookPreference(bookId));
-  // Settings that belong to a part of the book.
+  // Settings that belong to a part of the book, such as an unfinished note.
   const own = bookPreference(bookId);
   transaction.objectStore('preferences').delete(IDBKeyRange.bound(`${own}:`, `${own}:\uffff`));
 }

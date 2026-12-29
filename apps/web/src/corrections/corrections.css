@@ -1,0 +1,114 @@
+.correction,
+.correction section,
+.correction-review,
+.correction-review > ul,
+.correction-review li,
+.correction-more[open] {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: .6rem;
+}
+
+.correction :is(h4, h5, p),
+.correction-review :is(h4, h5, p, ul, dl) {
+  margin: 0;
+  padding: 0;
+}
+
+.correction :is(section > :is(h4, h5), label),
+.correction-review h5 {
+  font-size: .9375rem;
+  font-weight: 600;
+}
+
+.correction textarea {
+  box-sizing: border-box;
+  inline-size: 100%;
+  max-block-size: 60vh;
+  padding: .6rem .75rem;
+  border: 1px solid var(--text-muted);
+  border-radius: var(--radius);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+  resize: vertical;
+}
+
+.correction section,
+.correction-review {
+  margin: 0;
+}
+
+.correction-hint {
+  color: var(--text-muted);
+  font-size: .875rem;
+  overflow-wrap: anywhere;
+}
+
+.correction-note {
+  padding-inline-start: .75rem;
+  border-inline-start: 3px solid var(--accent);
+}
+
+div.correction-note {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+}
+
+.correction-hint:empty {
+  display: none;
+}
+
+.correction-text {
+  max-block-size: 14rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.correction-text ins {
+  color: var(--accent);
+  text-decoration-thickness: 2px;
+  text-underline-offset: .2em;
+}
+
+.correction-text del + ins {
+  margin-inline-start: .2em;
+}
+
+.correction-text del {
+  color: var(--danger);
+}
+
+.correction-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.correction-more summary {
+  inline-size: fit-content;
+  padding-block: .6rem;
+  cursor: pointer;
+}
+
+.correction-review > ul {
+  gap: 1.25rem;
+  list-style: none;
+}
+
+.correction-review dl > div {
+  display: grid;
+  gap: .1rem;
+}
+
+.correction-review dt {
+  color: var(--text-muted);
+  font-size: .875rem;
+}
+
+.correction-review dd {
+  color: var(--text);
+  overflow-wrap: anywhere;
+}

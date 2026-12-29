@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react';
 import { formatBytes } from './format';
+import './storage.css';
 import { isKeptByBrowser, requestKeeping } from './persistence';
 
+/** How much is stored, how much fits, and whether the browser may take it away. `revision` looks again. */
 export function StorageUse({ revision }: { revision: number }) {
   const [estimate, setEstimate] = useState<StorageEstimate>();
   const [persistent, setPersistent] = useState<boolean>();
@@ -24,10 +26,16 @@ export function StorageUse({ revision }: { revision: number }) {
     <section aria-labelledby="storage-use">
       <h3 id="storage-use">Storage on this device</h3>
       {estimate?.usage !== undefined && estimate.quota !== undefined && (
-        <p>
-          This site uses about {formatBytes(estimate.usage)}, including files saved for offline use.
-          The browser allows up to about {formatBytes(estimate.quota)}.
-        </p>
+        <>
+          <meter
+            className="storage-meter" aria-label="Storage in use" min={0} max={estimate.quota} low={estimate.quota * .8}
+            high={estimate.quota * .95} optimum={0} value={estimate.usage}
+          />
+          <p>
+            This app uses about {formatBytes(estimate.usage)}, including files saved for offline use.
+            The browser allows up to about {formatBytes(estimate.quota)}.
+          </p>
+        </>
       )}
       {persistent === true && (
         <p>The browser will keep stored books when the device runs low on space. Clearing site data still removes them.</p>

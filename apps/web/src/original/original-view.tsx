@@ -30,7 +30,7 @@ const hasSelection = () => document.getSelection()?.isCollapsed === false;
 export function OriginalView(props: OriginalViewProps) {
   const {
     pdf, pageIndex, startsLarge, highlights, onPage, onStarted, document: book,
-    pageText, place, onSelection, onSelectionEnd, onHighlight, onTap, onPreviews, settings, onSettings,
+    pageText, place, onSelection, onSelectionEnd, onHighlight, onTap, onPreviews, onPagesShown, settings, onSettings,
   } = props;
   const root = useRef<HTMLElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
@@ -61,8 +61,8 @@ export function OriginalView(props: OriginalViewProps) {
 
   const reported = useRef(pageIndex);
   const timer = useRef(0);
-  const latest = useRef({ onPage, onSettings });
-  latest.current = { onPage, onSettings };
+  const latest = useRef({ onPage, onPagesShown, onSettings });
+  latest.current = { onPage, onPagesShown, onSettings };
   const onCurrent = useCallback((next: number, isJump: boolean) => {
     window.clearTimeout(timer.current);
     const report = () => {
@@ -103,6 +103,12 @@ export function OriginalView(props: OriginalViewProps) {
     if (isFirstView.current) isFirstView.current = false;
     else if (view.zoom !== 'large') latest.current.onSettings?.({ ...view, zoom: view.zoom });
   }, [view]);
+
+  const onScreen = layout && area ? layout.pagesBetween(settled.top, settled.top + area.height) : [];
+  const onScreenKey = onScreen.join();
+  useEffect(() => {
+    if (onScreenKey) latest.current.onPagesShown?.(onScreenKey.split(',').map(Number));
+  }, [onScreenKey]);
 
   const focusPages = useCallback(() => scroller.current?.focus({ preventScroll: true }), []);
 

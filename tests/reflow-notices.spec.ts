@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { closePanel, fixture, openEmptyReader, openPanel, originalStatus, pageStatus, showBook, stage } from './reader-page';
+import { closePanel, fixture, openEmptyLibrary, openPanel, openPdf, originalStatus, pageStatus, showBook, stage } from './reader-page';
 import { writePdf } from './reflow-pdf';
 
 const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
@@ -45,8 +45,8 @@ function doubtfulPdf(pages: readonly SourcePage[], lines: number) {
 }
 
 async function open(page: Page, pages: readonly SourcePage[], lines = 40) {
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(doubtfulPdf(pages, lines));
+  await openEmptyLibrary(page);
+  await openPdf(page, doubtfulPdf(pages, lines));
   await showBook(page);
   await expect(pageStatus(page)).toContainText(/Pages? 1/);
 }
@@ -187,8 +187,8 @@ test.describe('notices about text that may be wrong', () => {
     for (const name of ['damaged.pdf', 'annotations.pdf']) {
       for (const viewport of [{ width: 1280, height: 800 }, { width: 360, height: 740 }, { width: 330, height: 420 }]) {
         await page.setViewportSize(viewport);
-        await openEmptyReader(page);
-        await page.getByLabel('Open a PDF').setInputFiles(fixture(name));
+        await openEmptyLibrary(page);
+        await openPdf(page, fixture(name));
         await showBook(page);
         await expect(pageStatus(page)).toContainText(/Pages? 1/);
         for (const larger of [0, 1, 1, 1, 2]) {

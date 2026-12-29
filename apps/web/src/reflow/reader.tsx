@@ -40,9 +40,9 @@ export type ReaderHandle = {
 };
 
 /** What is on screen now. */
-export type ShownText = { pdfPages: readonly number[] };
+export type ShownText = { pdfPages: readonly number[]; bookmarkIds: readonly string[] };
 
-/** A place that somebody asked for, from the contents or the list of highlights. A new object is a new request. */
+/** A place that somebody asked for, from a note or a chapter. A new object is a new request. */
 export type Found = { ranges: readonly TextRange[] };
 
 const foundMs = 2600;
@@ -60,6 +60,8 @@ type Props = {
   marks: readonly PlacedHighlight[];
   chapters: readonly Chapter[];
   found: Found | null;
+  /** Words that stay marked while a panel works on them. */
+  held: readonly TextRange[] | null;
   /** Where the reader was before the last jump. */
   before: Locator | null;
   /** Filled with what ends a turn under way. Whoever leads to another place calls it first. */
@@ -78,7 +80,7 @@ type Props = {
 
 /** The text of an open book on its pages, and the bar that says where in it the reader is. */
 export const Reader = memo(function Reader({
-  book, isActive, settings, jumps, position, onPosition, marks, chapters, found, before, endTurn,
+  book, isActive, settings, jumps, position, onPosition, marks, chapters, found, held, before, endTurn,
   onLeave, onReturn, onShown, onLayout, onTap, onOriginal, onPlaceLost, menuFor, ref,
 }: Props) {
   const { document: text, pdf, facts, soFar } = book;
@@ -95,9 +97,10 @@ export const Reader = memo(function Reader({
 
   const highlightsByBlock = useMemo(() => {
     const map = new Map<string, BlockHighlight[]>();
-    for (const { id, color, ranges } of marks) {
+    for (const { id, kind, color, hasNote, ranges } of marks) {
+      if (kind === 'bookmark') continue;
       for (const range of ranges ?? []) {
-        map.set(range.blockId, [...map.get(range.blockId) ?? [], { id, range, color }]);
+        map.set(range.blockId, [...map.get(range.blockId) ?? [], { id, range, color, hasNote }]);
       }
     }
     return map;
@@ -190,6 +193,11 @@ export const Reader = memo(function Reader({
     lastFocused.current = null;
     focusStage();
   });
+
+  useEffect(() => {
+    paintRanges('reader-held', stage.current, held);
+    return () => paintRanges('reader-held', null, null);
+  }, [held, layout, spread]);
 
   const greeted = useRef<Found | null>(null);
   const foundTimer = useRef(0);
@@ -289,7 +297,15 @@ export const Reader = memo(function Reader({
     return sourcePagesOf(blocks, fragments) ?? (pdfPage === null ? [] : [pdfPage]);
   }, [layout, isScroll, lastScrolled, place, firstShown, lastShown, blocks, pdfPage]);
 
-  const shownKey = JSON.stringify({ pdfPages } satisfies ShownText);
+  const bookmarks = useMemo(() => marks.flatMap(({ id, kind, ranges }) => {
+    const blockIndex = kind === 'bookmark' && ranges?.[0] ? indexById.get(ranges[0].blockId) : undefined;
+    return blockIndex === undefined ? [] : [{ id, place: { blockIndex, offset: ranges![0]!.start } }];
+  }), [marks, indexById]);
+  const bookmarkedPages = useMemo(() => new Set(bookmarks.map((bookmark) => pageOf(bookmark.place))), [bookmarks, pageOf]);
+  const isBookmarkShown = ({ place: at }: (typeof bookmarks)[number]) => (isScroll
+    ? at.blockIndex >= place.blockIndex && at.blockIndex <= lastScrolled
+    : pageOf(at) >= firstShown && pageOf(at) <= lastShown);
+  const shownKey = JSON.stringify({ pdfPages, bookmarkIds: bookmarks.filter(isBookmarkShown).map(({ id }) => id) } satisfies ShownText);
   useEffect(() => { if (layout) onShown(JSON.parse(shownKey) as ShownText); }, [shownKey, layout, onShown]);
 
   const chapterStarts = useMemo(() => chapters.flatMap(({ title, level, startBlockId }) => {
@@ -341,7 +357,7 @@ export const Reader = memo(function Reader({
             ) : (
               <PagedView
                 key={layout.id} ref={turns} layout={layout} spread={spread} renderPage={renderPage}
-                style={prefersReducedMotion ? 'none' : settings.turn} speed={settings.turnSpeed}
+                style={prefersReducedMotion ? 'none' : settings.turn} speed={settings.turnSpeed} bookmarked={bookmarkedPages}
                 onLand={land} onTap={onTap} onRest={wake} onTurn={() => { if (settings.turnSound) playTurn(settings.turnSpeed); }}
               />
             ))}

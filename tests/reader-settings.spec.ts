@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import {
-  changeText, choose, chooser, closeBook, closePanel, fixture, message, openPanel, openSample, pageStatus, settled, showBook, shownPages, stage,
+  changeText, choose, closePanel, fixture, message, openPanel, openPdf, openSample, pageStatus, settled, showBook, shownPages, stage,
 } from './reader-page';
+import { backToLibrary } from './library-page';
 
 test.describe.configure({ timeout: 60_000 });
 test.use({ viewport: { width: 1280, height: 860 }, contextOptions: { reducedMotion: 'reduce' } });
@@ -89,8 +90,8 @@ test('a book can have settings of its own, which others never see', async ({ pag
   await expect(reader(page)).toHaveAttribute('data-tone', 'dark');
   const address = page.url();
 
-  await closeBook(page);
-  await chooser(page).setInputFiles(fixture('single-column.pdf'));
+  await backToLibrary(page);
+  await openPdf(page, fixture('single-column.pdf'));
   await showBook(page);
   await expect(reader(page)).toHaveAttribute('data-tone', 'sepia');
   await openPanel(page, 'Appearance');
@@ -130,7 +131,8 @@ test('the paper and the theme of the app are two things', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light', reducedMotion: 'reduce' });
   await openSample(page);
   await changeText(page, (panel) => choose(panel, 'Dark'));
-  await closeBook(page);
+  await page.getByRole('button', { name: 'Back to library' }).click();
+  await expect(page).toHaveURL(/#library$/);
   const luminance = await page.evaluate(() => {
     const context = document.createElement('canvas').getContext('2d')!;
     context.fillStyle = getComputedStyle(document.body).backgroundColor;

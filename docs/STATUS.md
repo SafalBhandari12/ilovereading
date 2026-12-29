@@ -17,6 +17,22 @@ Cloud Linux, Node 24.22.3, pnpm 11.25.0, Chromium 156.0.8078.79.
 
 GitHub Actions repeats the quality checks. Remote runner results and other browser/device results are pending.
 
+## M5 library and annotation
+
+PDFs have a library, and what somebody adds to a book stays with it. See [Library](agents/library.md), [Notes](agents/notes.md), [ADR 0013](adr/0013-library.md) and [ADR 0015](adr/0015-notes-progress-corrections.md).
+
+| Requirement | State |
+| --- | --- |
+| P01, P11, P21 | Many files are added at once, each with its result. Title, author and cover come from the PDF or from the reader. Collections, tags, favourites, status, filters, sorting, covers or list. Deleting says what goes. New books are prepared while the app is open, and give way to somebody who reads or adds files in any tab |
+| P10 | Highlights, notes and bookmarks in the book and on the original pages, one list for a book and one for all books, undo. A place that is not found is marked and never moved. Two tabs keep each other's changes, and a form warns when its own field was changed elsewhere |
+| P08 | A passage can be corrected, undone and restored. A wording that was typed and not saved is kept and listed. The PDF and the extracted text stay as they are. When the text is read differently later, the reader decides |
+| P15 | Reading time, pages and chapters read, days and sessions. The numbers are an estimate, and the page says how they are made |
+| P12, P17 in part | Light and dark, and a menu for wide windows, tablets and phones. The settings show only what exists: appearance, library, offline use, storage, diagnostics and licences |
+
+Windows 10, Node 24.22.1, Chromium 161, 2026-12-29: `pnpm lint`, `pnpm typecheck` and `pnpm build` passed, `pnpm test` 1047 passed, `pnpm test:e2e` 363 passed in six parts. This is with the repairs after the second review.
+
+Not proven: Firefox and WebKit with these changes, Safari, phones, screen readers, a library of 1,000 real PDFs, hours of background work on a phone.
+
 ## M4 reading engine
 
 An open book has the whole window, its pages fold when they are turned, and the original pages can be read, zoomed and highlighted as well. See [Reader](agents/reflow.md), [Original pages](agents/original-view.md), [ADR 0011](adr/0011-reader-shell-and-settings.md) and [ADR 0012](adr/0012-original-view.md).
@@ -108,18 +124,18 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 | PRD IDs | Acceptance scenarios | Milestones | Evidence so far |
 | --- | --- | --- | --- |
-| P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import, duplicates, cancel, recovery, 250 MB and 1,000 pages |
+| P01, P11, P21 | T01, T07 | M1, M2, M5 | Staged import of many files, duplicates, cancel, recovery, 250 MB and 1,000 pages, library with details, collections, tags and filters |
 | P02, P06, P07 | T02, T03 | M1, M3, M4 | Selective OCR, hybrid reflow, original view with highlights, coverage ledger, verse, footnotes, chapters. Two blind reviews on new documents |
 | P05, P19, P23 | T02, T12, T15 | M1, M6, M7 | Offline restart, repair and a version change. No onboarding |
-| P08, P10 | T04, T06 | M1, M2, M5 | Stored highlights in both views and position, anchored to the original page and the quoted words. No notes or correction |
+| P08, P10 | T04, T06 | M1, M2, M5 | Highlights, notes, bookmarks and corrections, anchored to the original page and the quoted words |
 | P09, P12, P18 | T05, T15 | M1, M4 | One page, two pages, scroll, folding pages, settings for all books or one, bars and panels |
 | P13 | T09 | M6 | Pending |
 | P14 | T08 | M1, M6 | Offline English dictionary. No search |
-| P15 | T10 | M5 | Pending |
+| P15 | T10 | M5 | Reading time, pages and chapters read, days and sessions in Chromium |
 | P16, P22 | T11, T13 | M2, M7 | Quota, damage and fallback handling. No backup |
 | P03, P25 | T14 | M1, M8 | No outside requests observed in browser tests |
 | P04 | T13 | M0, M1, M8 | Three desktop browser engines. No real Safari or phone |
-| P17, P26 | T07, T15 | M5, M6 | Pending |
+| P17, P26 | T07, T15 | M5, M6 | Library with covers or a list. No landing page |
 | P20, P24, P28 | T16 | M0, M1, M8 | Workspace, quality checks, first benchmarks, strict content policy tried |
 | P27 | T17 | M1, M8 | Pending |
 
@@ -127,5 +143,5 @@ This table tracks full acceptance separately from the M1 evidence. All release a
 
 1. The owner answers the open decisions of the [feasibility report](M1_FEASIBILITY_REPORT.md).
 2. Try one real iPhone and one real Android phone.
-3. Continue with M5, the library and notes.
+3. Continue with M6, search, packs and the reading environments.
 4. Measure engine version 12 on new documents, above all two-column papers and scans.

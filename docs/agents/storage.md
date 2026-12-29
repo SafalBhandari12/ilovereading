@@ -2,7 +2,7 @@
 
 **Assignment owner** `storage`. Lead integrates and publishes.
 
-**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2), reading pages ahead (M3), and settings, a copy of the finished text and the stores of version 3 (M4). The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
+**Scope** Staged import, recovery and range reads (M1), then stored text, reading places and highlights (M2), reading pages ahead (M3), settings, a copy of the finished text and the stores of version 3 (M4), and the records of the library, the notes, the reading time and the corrections (M5), which [Library](library.md) and [Notes](notes.md) describe. The decisions are in [ADR 0008](../adr/0008-staged-local-storage.md) and [ADR 0010](../adr/0010-stored-books-and-resumable-text.md).
 
 **Owned paths** `apps/web/src/storage/`, `tests/storage.spec.ts`, `tests/persistence.spec.ts`, `scripts/large-pdf.mjs`, `scripts/large-pdf-measure.mjs`, this file and ADR 0008. The offline setup (`apps/web/src/offline-setup.tsx`, `apps/web/build/`, `tests/offline-lab.spec.ts`) is described in [ADR 0004](../adr/0004-offline-lab-cache.md).
 
@@ -22,31 +22,33 @@ The UI never touches IndexedDB or private files. It uses these functions.
 | `reading.ts` | Highlights and the reading position of a book. |
 | `preferences.ts` | One settings object for each id, `reader` or `book:<id>`. The part of the app that owns an id checks its value. |
 | `assets.ts` | Reads the small files that the app keeps beside the books. |
-| `library-records.ts` | Record types of the stores that M4 added, as far as they are used. |
+| `library-records.ts` | Record types of the stores that M4 added, as far as they are used, and how the ids of preferences are made. |
 | `open-stored-pdf.ts` | `openStoredPdf(id, { password?, onReadError? })` resolves to `{ fileId, promise, close, isHeavy }`. |
 | `file-store.ts`, `stores.ts` | The port for immutable files and its two adapters. |
 | `storage-jobs.ts` | `importPdf` and `checkStoredBook`, both in a worker. |
-| `recover.ts` | `recoverStorage` settles interrupted work, `listLibrary` lists books with the state of their files, `deleteBook` deletes one. |
+| `recover.ts` | `recoverStorage` settles interrupted work, `deleteBook` deletes a book. The library lists the books, with `library-list.ts`. |
 | `changes.ts` | Tells other tabs that the library or the highlights of a book changed. |
 | `persistence.ts` | Asks the browser to keep the files, once after the first added book of a visit. |
-| `stored-books.tsx`, `copy-status.tsx`, `storage-use.tsx` | The list of books in the Reader, the state of a copy, and the space in use. |
+| `activity.ts`, `check-status.tsx`, `storage-use.tsx` | The check of a stored file, what it says, and the space in use. |
 
 - **Raise `textVersions`** when `document/extract-page.ts` or the recognition finds something else in the same file. Changes to `reconstruct.ts` need nothing, because a built text only counts for the code that built it. Both versions are 2 since M3: the extraction sees tall signs and hidden text layers, and the recognition cuts word boxes that overlap. Books stored by M2 are read again when they are opened, and their old text stays readable meanwhile. A new `extraction` version does not read pages with recognized text again. The reasons are in ADR 0010.
 - The page with index 0 also holds `outline`, the table of contents of the PDF. It is read when a pass over the pages starts at the first page.
 - Version 3 prepares stores that M5 to M8 fill, see [DATA_MODEL.md](../DATA_MODEL.md#stores-of-version-3). A new store with something about a book also belongs in `bookStores`, or deleting a book leaves it behind.
 - A built text is an asset with the id `text:<bookId>` and the kind `text`. Its key names the worker script (whose file name changes with the code), the file, the page count and the state of the pages. Any difference makes a new one. It goes with the book in the same transaction. Only a production build stores it.
-- Pictures and other small files are stored as `{ bytes, type }`, never as a `Blob`. A private WebKit window refuses a `Blob` in IndexedDB. Read the bytes before the transaction starts, or it ends while they are read.
+- Pictures and other small files are stored as `{ bytes, type }`, never as a `Blob`. A private WebKit window refuses a `Blob` in IndexedDB. `getAsset` in `assets.ts` still reads a `Blob` that an older version stored. Read the bytes before the transaction starts, or it ends while they are read.
 - A tab that is closed gives up its preparation at `pagehide`. Before that, Chromium could keep the closed tab and its lock for up to 48 seconds. Now another tab goes on after 0.4 to 1.5 seconds (12 runs).
 - `onReadError` fires when the file stops being readable while open. PDF.js would leave later requests for the same bytes waiting.
 - `isHeavy()` is true after 64 MiB have been read. PDF.js keeps what it reads, so both the preparation and the reader then open the file again.
 - Each opened file has its own PDF.js worker, and `close()` terminates that worker after one second if PDF.js has not finished cleaning up. A unit test compares its security options with `openPdf`.
 - `problem` on a book remembers that it needs a password or could not be opened. `pageCount` is null until the book was opened once.
-- Adding a PDF that is already stored reads the stored copy back in full. An intact copy stays and is opened. A damaged or missing one is replaced and its text is read again. The place and the highlights stay.
+- Adding a PDF that is already stored reads the stored copy back in full. An intact copy stays, and the library says under which name. A damaged or missing one is replaced and its text is read again. The place and the highlights stay.
 - `useStorageStart` opens the library and calls `recoverStorage`. An app that opens elsewhere must do the same.
 - Failures are `StorageError` with a `code`. The sentence people read comes from `explain(code, name)` in `errors.ts`.
 - `displayName` in `apps/web/src/file-name.ts` makes a file name safe to show. The stored name is not changed.
 
 ## Measurements
+
+Since M5 a book is added in the library and opened from there. `scripts/large-pdf-measure.mjs` takes that way too, so its next numbers for opening after an import cannot be compared with those below.
 
 ### M3, 2026-12-27
 

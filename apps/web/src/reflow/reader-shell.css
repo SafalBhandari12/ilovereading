@@ -109,6 +109,10 @@ html[data-reading] body {
   stroke-linejoin: round;
 }
 
+.reader-icon[data-filled] {
+  fill: currentcolor;
+}
+
 .reflow-reader :is(.reader-button, .reader-tool) {
   flex: none;
   display: inline-flex;
@@ -559,7 +563,7 @@ html[data-reading] body {
   border-block-start: 0;
 }
 
-.reader-group > h4 {
+.reader-group > :is(h3, h4) {
   margin: 0 0 .5rem;
   color: var(--text-muted);
   font-size: var(--text-small);
@@ -804,48 +808,6 @@ html[data-reading] body {
   margin-block-start: .25rem;
 }
 
-/* Highlights */
-
-.reflow-highlights {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.reflow-highlights li {
-  padding-block: .75rem;
-  border-block-start: 1px solid var(--line);
-}
-
-.reflow-highlights blockquote {
-  display: -webkit-box;
-  margin: 0 0 .5rem;
-  padding-inline-start: .75rem;
-  border-inline-start: 4px solid #f8e08c;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-  overflow: hidden;
-  font-family: var(--font-book);
-}
-
-.reflow-highlights [data-color='green'] blockquote {
-  border-color: #b4dc9b;
-}
-
-.reflow-highlights [data-color='blue'] blockquote {
-  border-color: #a5d0f5;
-}
-
-.reflow-highlights [data-color='pink'] blockquote {
-  border-color: #f7b7ce;
-}
-
-.reflow-buttons {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .4rem;
-}
-
 /* About this text */
 
 .reflow-notes {
@@ -931,6 +893,12 @@ html[data-reading] body {
 
 .reader-notice:has(> .reflow-buttons) > p {
   flex-basis: 100%;
+}
+
+.reflow-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
 }
 
 .reader-notice > .reflow-buttons button {
@@ -1031,12 +999,6 @@ html[data-reading] body {
   font: var(--text-label)/1.2 system-ui, sans-serif;
   text-decoration: underline;
   text-underline-offset: .2em;
-}
-
-/* The page with the list of books. A file name can be one long word. */
-
-.reflow-view > p {
-  overflow-wrap: anywhere;
 }
 
 /* While there is no book to show */
@@ -1231,7 +1193,8 @@ button[aria-pressed='true'] > .reflow-swatch {
     z-index: 7;
     align-self: end;
     inline-size: 100%;
-    max-block-size: min(82%, 40rem);
+    max-block-size: calc(min(82%, 40rem) - var(--keyboard, 0px));
+    margin-block-end: var(--keyboard, 0px);
     padding-inline: var(--safe-left) var(--safe-right);
     border-inline-start: 0;
     border-block-start: 1px solid var(--line);

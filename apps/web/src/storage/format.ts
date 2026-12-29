@@ -13,6 +13,6 @@ export function formatBytes(bytes: number) {
 
 export const formatCount = (count: number) => count.toLocaleString('en');
 
-export function plural(count: number, noun: string) {
-  return `${formatCount(count)} ${noun}${count === 1 ? '' : 's'}`;
+export function plural(count: number, noun: string, nouns = `${noun}s`) {
+  return `${formatCount(count)} ${count === 1 ? noun : nouns}`;
 }

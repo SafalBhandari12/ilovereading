@@ -10,7 +10,7 @@ import type { Fragment } from './paginate';
 import { inlineSize } from './source-geometry';
 import { renderCrop } from './source-render';
 
-export type BlockHighlight = { id: string; range: TextRange; color?: HighlightColor };
+export type BlockHighlight = { id: string; range: TextRange; color?: HighlightColor; hasNote?: boolean };
 
 const pictureNames: Record<InlineRegion['kind'], string> = { mark: 'Tick box', fraction: 'Fraction', icon: 'Small picture' };
 
@@ -147,7 +147,7 @@ function HighlightedText({ block, start, end, highlights, onHighlight }: Omit<Fr
     const text = <TextWithPictures key={part.start} block={block} start={part.start} end={part.start + part.text.length} />;
     return id === undefined ? text : (
       <mark
-        key={part.start} data-highlight-id={id} data-color={highlight?.color ?? 'yellow'}
+        key={part.start} data-highlight-id={id} data-color={highlight?.color ?? 'yellow'} data-note={highlight?.hasNote || undefined}
         onClick={(event) => {
           if (window.getSelection()?.isCollapsed !== false) onHighlight?.(id, event.currentTarget);
         }}

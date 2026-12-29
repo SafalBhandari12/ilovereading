@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
-import { bookNamed, closeBook, fixture, openEmptyReader, openPanel, original, pageStatus, stage, turnTo } from './reader-page';
+import { backToLibrary, openBook } from './library-page';
+import { fixture, openEmptyLibrary, openPanel, openPdf, original, pageStatus, stage, turnTo } from './reader-page';
 import { footnotePdf, formulasPdf, longNotePdf, makePdf, poem, poemPdf, prosePage } from './reading-pdfs';
 
 const shownPages = (page: Page) => page.locator('.reflow-page:not([inert])');
@@ -9,8 +10,8 @@ const lines = (page: Page) => shownPages(page).locator('.reflow-line');
 type Chosen = Parameters<Locator['setInputFiles']>[0];
 
 async function open(page: Page, file: Chosen) {
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(file);
+  await openEmptyLibrary(page);
+  await openPdf(page, file);
   await expect(pageStatus(page)).toContainText(/Pages? 1\D/, { timeout: 30_000 });
 }
 
@@ -231,8 +232,8 @@ test.describe('footnotes', () => {
 });
 
 test('a book of formulas opens with its original pages and says why', async ({ page }) => {
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(formulasPdf());
+  await openEmptyLibrary(page);
+  await openPdf(page, formulasPdf());
   await expect(page.getByText('This book has many formulas, and only its original pages show all of them exactly.')).toBeVisible({ timeout: 30_000 });
   await expect(original(page)).toBeVisible();
   await page.getByRole('button', { name: 'Read as a book' }).click();
@@ -242,8 +243,8 @@ test('a book of formulas opens with its original pages and says why', async ({ p
   // The choice of the reader counts from now on.
   await page.reload();
   await expect(pageStatus(page)).toContainText(/Pages? 1\D/, { timeout: 15_000 });
-  await closeBook(page);
-  await bookNamed(page, 'formulas.pdf').getByRole('button', { name: 'Open' }).click();
+  await backToLibrary(page);
+  await openBook(page, 'formulas');
   await expect(pageStatus(page)).toContainText(/Pages? 1\D/, { timeout: 15_000 });
 });
 
@@ -254,8 +255,8 @@ test('a sign that is shown as a picture is copied as words', async ({ page }) =>
 });
 
 test('a prepared book of formulas still opens with its original pages when nobody has chosen', async ({ page }) => {
-  await openEmptyReader(page);
-  await page.getByLabel('Open a PDF').setInputFiles(formulasPdf());
+  await openEmptyLibrary(page);
+  await openPdf(page, formulasPdf());
   await expect(page.getByText('This book has many formulas')).toBeVisible({ timeout: 30_000 });
   await page.reload();
   await expect(page.getByText('This book has many formulas')).toBeVisible({ timeout: 15_000 });

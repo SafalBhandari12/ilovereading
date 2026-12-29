@@ -177,6 +177,6 @@ it('keeps a highlight that cannot be placed visible as unplaced', () => {
   const changed = sampleDocument([{ id: 'a', text: 'Different words.' }], 'revision-2');
   expect(placeHighlights(document, [{ id: 'h', locator }])[0]?.ranges).toEqual(locator.ranges);
   expect(placeHighlights(changed, [{ id: 'h', locator }])).toEqual([{
-    id: 'h', color: 'yellow', text: 'sentence', state: 'unresolved', ranges: null, pageIndex: 0,
+    id: 'h', kind: 'highlight', color: 'yellow', text: 'sentence', hasNote: false, state: 'unresolved', ranges: null, pageIndex: 0,
   }]);
 });

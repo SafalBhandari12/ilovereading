@@ -3,6 +3,7 @@ import type { PDFPageProxy } from 'pdfjs-dist';
 import { lowOcrConfidence } from '../document/model';
 import type { NormBox, PageWarning, SourcePage, TextRun } from '../document/model';
 import { drawScan } from '../document/plain-scan';
+import { depthLimit } from '../draw-limit';
 import { recognizeEnglish } from '../english-ocr';
 import { toCanonicalBox, toCanonicalRuns, toRasterBox } from './canonical-words';
 import { findUnreadInk, wordsThatExplainInk } from './find-ink';
@@ -71,7 +72,7 @@ async function renderArea(
   canvas.width = bounds.width;
   canvas.height = bounds.height;
   if (drawScan(page, canvas, viewport)) return { canvas, viewport };
-  const render = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE });
+  const render = page.render({ canvas, viewport, annotationMode: AnnotationMode.ENABLE, operationsFilter: depthLimit() });
   const cancel = () => render.cancel();
   signal.addEventListener('abort', cancel, { once: true });
   try {

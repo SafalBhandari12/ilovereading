@@ -3,6 +3,7 @@ import { announce } from './changes';
 import { StorageError } from './errors';
 import { result } from './idb';
 import { libraryDatabase, writeLibrary } from './library-db';
+import { noteDraftPreference } from './library-records';
 
 /**
  * Something the reader marked. The locator's page, boxes and quoted words say where it is.
@@ -11,10 +12,12 @@ import { libraryDatabase, writeLibrary } from './library-db';
 export type Annotation = {
   id: string;
   bookId: string;
-  kind: 'highlight';
+  kind: 'highlight' | 'bookmark';
   locator: Locator;
-  /** Absent in records from before there was a choice. */
+  /** Of a highlight. Absent in records from before there was a choice. */
   color?: HighlightColor;
+  /** What the reader wrote about it. */
+  note?: string;
   createdAt: number;
   updatedAt: number;
 };
@@ -34,7 +37,7 @@ export type ReadingPosition = {
 };
 
 /** A write that comes after the book was deleted, perhaps in another tab, must not leave a record behind. */
-async function assertStored(transaction: IDBTransaction, bookId: string) {
+export async function assertStored(transaction: IDBTransaction, bookId: string) {
   if (await result(transaction.objectStore('books').count(bookId)) === 0) throw new StorageError('deleted');
 }
 
@@ -44,36 +47,43 @@ export async function getAnnotations(bookId: string): Promise<Annotation[]> {
   return annotations.sort((a, b) => a.createdAt - b.createdAt);
 }
 
-export async function countAnnotations(bookId: string): Promise<number> {
-  return result((await libraryDatabase()).transaction('annotations').objectStore('annotations').index('bookId').count(bookId));
+export async function getAllAnnotations(): Promise<Annotation[]> {
+  return result((await libraryDatabase()).transaction('annotations').objectStore('annotations').getAll());
 }
 
-export type NewAnnotation = { kind: Annotation['kind']; locator: Locator; color?: HighlightColor };
+export type NewAnnotation = { kind: Annotation['kind']; locator: Locator; color?: HighlightColor; note?: string };
 
 /**
- * Resolves when the record is on disk. Each one is a record of its own, so tabs cannot overwrite each other's.
- * Adding, changing and deleting tell the other tabs.
+ * Resolves when it is on disk. Each one is a record of its own, so tabs cannot overwrite each other's.
+ * Adding, changing, restoring and deleting tell every open view, in this tab and in others. See onAnyChange.
  */
-export async function addAnnotation(bookId: string, { kind, locator, color }: NewAnnotation): Promise<Annotation> {
+export async function addAnnotation(bookId: string, { kind, locator, color, note }: NewAnnotation): Promise<Annotation> {
   const now = Date.now();
   const annotation: Annotation = {
-    id: crypto.randomUUID(), bookId, kind, locator, ...(color && { color }), createdAt: now, updatedAt: now,
+    id: crypto.randomUUID(), bookId, kind, locator, ...(color && { color }), ...(note?.trim() && { note: note.trim() }), createdAt: now, updatedAt: now,
   };
-  await writeLibrary(['books', 'annotations'], async (transaction) => {
-    await assertStored(transaction, bookId);
-    transaction.objectStore('annotations').add(annotation);
-  });
-  announce({ kind: 'annotations', bookId });
+  await restoreAnnotation(annotation);
   return annotation;
 }
 
-/** Changes only what is given. */
-export async function changeAnnotation(id: string, { color }: { color?: HighlightColor }): Promise<Annotation> {
+/** Puts a deleted record back as it was. */
+export async function restoreAnnotation(annotation: Annotation) {
+  await writeLibrary(['books', 'annotations'], async (transaction) => {
+    await assertStored(transaction, annotation.bookId);
+    transaction.objectStore('annotations').put(annotation);
+  });
+  announce({ kind: 'annotations', bookId: annotation.bookId });
+}
+
+/** Changes only what is given, so a new colour in one tab keeps a new note from another. An empty note is removed. */
+export async function changeAnnotation(id: string, { color, note }: { color?: HighlightColor; note?: string }): Promise<Annotation> {
   const changed = await writeLibrary(['annotations'], async (transaction) => {
     const store = transaction.objectStore('annotations');
     const saved = await result<Annotation | undefined>(store.get(id));
     if (!saved) throw new StorageError('note-gone');
     const next: Annotation = { ...saved, ...(color && { color }), updatedAt: Date.now() };
+    if (note?.trim()) next.note = note.trim();
+    else if (note !== undefined) delete next.note;
     store.put(next);
     return next;
   });
@@ -82,10 +92,11 @@ export async function changeAnnotation(id: string, { color }: { color?: Highligh
 }
 
 export async function deleteAnnotation(id: string) {
-  const deleted = await writeLibrary(['annotations'], async (transaction) => {
+  const deleted = await writeLibrary(['annotations', 'preferences'], async (transaction) => {
     const store = transaction.objectStore('annotations');
     const saved = await result<Annotation | undefined>(store.get(id));
     store.delete(id);
+    if (saved) transaction.objectStore('preferences').delete(noteDraftPreference(saved.bookId, id));
     return saved;
   });
   if (deleted) announce({ kind: 'annotations', bookId: deleted.bookId });
